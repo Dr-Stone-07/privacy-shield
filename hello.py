@@ -1,0 +1,1 @@
+print("Privacy Shield is alive")
