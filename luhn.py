@@ -17,4 +17,8 @@ def luhn_check(number_text):
 
     return total % 10 == 0
 
-luhn_check("5660")
+print(luhn_check("5660"))
+print(luhn_check("1234"))
+print(luhn_check("79927398713"))
+print(luhn_check("79927398710"))
+print(luhn_check("4111111111111111"))
