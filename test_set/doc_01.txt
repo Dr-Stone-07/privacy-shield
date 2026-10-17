@@ -1,0 +1,5 @@
+Dear Mr Kamal Demo, your order is ready. 
+order number is 4111111111111111 for the NIC number 123456789V. 
+Your contact details,
+Phone: 0711112222 
+Email: kamal.test@example.com.

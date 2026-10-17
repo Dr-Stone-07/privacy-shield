@@ -1,0 +1,7 @@
+[
+  {"type": "name", "value": "Kamal Demo"},
+  {"type": "phone", "value": "0711112222"},
+  {"type": "email", "value": "kamal.test@example.com"},
+  {"type": "card", "value": "4111111111111111"},
+  {"type": "nic", "value": "123456789V"}
+]
