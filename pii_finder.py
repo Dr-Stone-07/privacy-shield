@@ -8,15 +8,25 @@ PATTERNS = {
     "card": r"\b\d(?:[ -]?\d){12,18}\b"
 }
 
-with open("test_set/doc_01.txt", "r", encoding="utf-8") as f:
-    text = f.read()
+def find_pii(text):
+    results = []
+    for name, pattern in PATTERNS.items():
+        for m in re.finditer(pattern, text):
+            if name == "card":
+                if not luhn_check(m.group().replace(" ", "").replace("-", "")):
+                    continue
+            results.append({"type": name, "value": m.group(), "start": m.start(), "end": m.end()})
+    return results
 
-for name, pattern in PATTERNS.items():
-    for m in re.finditer(pattern, text):
-        if name == "card":
-            if not luhn_check(m.group().replace(" ", "").replace("-", "")):
-                continue
-        print(f"{name}: {m.group()} ({m.start()}-{m.end()})")
+if __name__ == "__main__":
+    with open("test_set/doc_01.txt", "r", encoding="utf-8") as f:
+        text = f.read()
+
+    results = find_pii(text)
+    for result in results:
+        print(result)
+
+
 
 
 
