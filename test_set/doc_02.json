@@ -1,0 +1,22 @@
+[
+  {
+    "type": "name", 
+    "value": "Alex Test User"
+  },
+  {
+    "type": "phone", 
+    "value": "000-000-0000"
+  },
+  {
+    "type": "email", 
+    "value": "alex.test@mail.example.co.lk"
+  },
+  {
+    "type": "card", 
+    "value": "4111 1111 1111 1111"
+  },
+  {
+    "type": "nic", 
+    "value": "000000000000"
+  }
+]
