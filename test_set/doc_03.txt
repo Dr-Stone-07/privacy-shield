@@ -1,0 +1,17 @@
+INVOICE STATEMENT
+
+Invoice Date: 2026-10-21
+
+Name : John Test
+
+Order 1234567890
+
+Customer ID (NIC): 111222333v
+
+Contact Phone: +94 77 123 4567
+
+For support or billing queries, write to john.demo@example.com.
+
+Total Amount: $0.00
+
+Status: Paid (Test Mode)

@@ -1,0 +1,18 @@
+[
+  {
+    "type": "name", 
+    "value": "John Test"
+  },
+  {
+    "type": "phone", 
+    "value": "+94 77 123 4567"
+  },
+  {
+    "type": "email", 
+    "value": "john.demo@example.com"
+  },
+  {
+    "type": "nic", 
+    "value": "111222333v"
+  }
+]

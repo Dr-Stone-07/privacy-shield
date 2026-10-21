@@ -38,6 +38,8 @@ def evaluate(name):
             print(f"FALSE ALARM: {result['type']} {result['value']}")
 
 # Check both documents
-documents = ["doc_01", "doc_02"]
+documents = ["doc_01", "doc_02", "doc_03", "doc_04"]
 for doc in documents:
     evaluate(doc)
+
+
