@@ -67,9 +67,10 @@ My guess :-
 Phone number will be a miss. Email and card will be hits. Postal code will not tracked as false alarm.
 
 Results :-
-MISSING: phone 0771234567
+MISSING: phone 07712
+34567
 HIT: email saman@example.com
 HIT: card 5555 5555 5555 4444
 
 Why it happened :-
-- 
+- Phone number has a line break at the middle. A line break is not considered in the Pattern. 
