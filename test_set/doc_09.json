@@ -1,0 +1,18 @@
+[
+  {
+    "type": "name", 
+    "value": "SAMAN TEST"
+  },
+  {
+    "type": "phone", 
+    "value": "07712\n34567"
+  },
+  {
+    "type": "email", 
+    "value": "saman@example.com"
+  },
+  {
+    "type": "card", 
+    "value": "5555 5555 5555 4444"
+  }
+]

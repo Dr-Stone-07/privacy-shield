@@ -1,0 +1,12 @@
+SERVICE ORDER SUMMARY
+
+Customer: SAMAN TEST
+
+Direct Line: 07712
+34567
+
+Primary Email: <saman@example.com>
+
+Card Number: 5555 5555 5555 4444,
+
+Postal Code: 00100

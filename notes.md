@@ -61,4 +61,15 @@ Why it happened :-
 - The NIC at the start of the text: \b also matches at the very start of a text, when the first character is a digit.
 - The time 10:30: it has only 4 digits, so no pattern wants it.
 
+.....For doc_09.txt.....
 
+My guess :-
+Phone number will be a miss. Email and card will be hits. Postal code will not tracked as false alarm.
+
+Results :-
+MISSING: phone 0771234567
+HIT: email saman@example.com
+HIT: card 5555 5555 5555 4444
+
+Why it happened :-
+- 
