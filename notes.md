@@ -74,3 +74,21 @@ HIT: card 5555 5555 5555 4444
 
 Why it happened :-
 - Phone number has a line break at the middle. A line break is not considered in the Pattern. 
+
+.....For doc_10.txt.....
+
+My guess :-
+Only email will come as a hit. Tracking Number, Reference ID, Product SKU, Attachment File will come as false alarms. 
+
+Results :-
+HIT: email kasun.demo@example.com
+FALSE ALARM: phone 0123456789
+FALSE ALARM: email report@2026.pdf
+FALSE ALARM: nic 202498765432
+FALSE ALARM: nic 123456789V
+
+Why it happend :-
+- 202498765432: It has 12 digits, which is the new NIC shape.
+- 0123456789: It starts with 0 and has 10 digits, which is the local phone shape.
+- 123456789V: It has 9 digits and a V, which is the old NIC shape.
+- report@2026.pdf: It has some text, an @, and a domain that ends in a letter or digit. Nothing in the email pattern says what the ending must be.
