@@ -1,0 +1,8 @@
+UTILITY BILLING STATEMENT
+
+Account Reference: 8847201948301928
+Customer Name: Kanthi test
+Primary Phone: (077) 123-4567
+Billing Contact: kanthi+shop@example.com
+Payment Method: Card ending in 5555-5555-5555-4444
+Total Amount Due: $142.50

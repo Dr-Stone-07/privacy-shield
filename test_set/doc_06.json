@@ -1,0 +1,18 @@
+[
+  {
+    "type": "name", 
+    "value": "Kanthi test"
+  },
+  {
+    "type": "phone", 
+    "value": "(077) 123-4567"
+  },
+  {
+    "type": "email", 
+    "value": "kanthi+shop@example.com"
+  },
+  {
+    "type": "card", 
+    "value": "5555-5555-5555-4444"
+  }
+]
