@@ -92,3 +92,5 @@ Why it happend :-
 - 0123456789: It starts with 0 and has 10 digits, which is the local phone shape.
 - 123456789V: It has 9 digits and a V, which is the old NIC shape.
 - report@2026.pdf: It has some text, an @, and a domain that ends in a letter or digit. Nothing in the email pattern says what the ending must be.
+
+Baseline before fixes: hit 22, miss 6, false alarm 6
