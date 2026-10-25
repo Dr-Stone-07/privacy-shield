@@ -1,0 +1,18 @@
+[
+  {
+    "type": "name", 
+    "value": "Nimal Demo"
+  },
+  {
+    "type": "phone", 
+    "value": "0112 345 678"
+  },
+  {
+    "type": "email", 
+    "value": "NIMAL.DEMO@EXAMPLE.COM"
+  },
+  {
+    "type": "nic", 
+    "value": "198800000000"
+  }
+]

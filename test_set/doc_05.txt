@@ -1,0 +1,7 @@
+PAYMENT RECEIPT #987654321012345
+Customer Name: Sunethra Bandara
+Contact Tel: 0112 345 678
+Verified National ID 198800000000 attached to transaction.
+Support Email: NIMAL.DEMO@EXAMPLE.COM
+Amount Paid: LKR 4,500.00
+Thank you for your business!
