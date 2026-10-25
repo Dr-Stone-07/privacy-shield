@@ -1,0 +1,7 @@
+CUSTOMER STATEMENT
+
+Name: Nimal test user
+Contact Details: Call 077.123.4567 or alternative office line 011.234.5678
+Email Address: a@b.lk
+Invoice Date: 21/10/2026
+Total Balance: Rs. 1,234,567.00

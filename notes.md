@@ -11,6 +11,7 @@ HIT: nic 198800000000
 Why it happened :- 
 - Because my pattern only check number patterns as either +(2) (2) (3) (4) or 0(2) (3) (4). but this new number is in 0(3) (3) (3) pattern
 
+
 .....For doc_06.txt.....
 
 My guess :- 
@@ -29,3 +30,19 @@ Why it happened :-
 - My email pattern uses [\w.]+ for the name part. That allows letters, digits, _, and ., but not +. So the match starts after the plus sign. Becuase of that it identified email as shop@example.com. Becuase that is the text after '+' sign in the email. The found text is not equal to the label. Therefore one email gives two errors as both missing and false alarm.
 
 - The account number was a FALSE ALARM as a card. 8847201948301928 has 16 digits, so the card regex took it. I expected Luhn to reject it, but it passed. I calculated it by hand, and the total is 90, which ends in 0. This is a “1 in 10” case that: a random number passes Luhn by chance about 1 time in 10. Luhn is a filter, not a proof.
+
+
+.....For doc_07.txt.....
+
+My guess :-
+Both phone numbers will come as misses. And email will come as a hit. I think both invoice date and total balance will not come as false alarm.
+
+Results :-
+MISSING: phone 077.123.4567
+MISSING: phone 011.234.5678
+HIT: email a@b.lk
+
+Why it happened :-
+- The [ -]? piece can match a space, a dash, or nothing. A dot is none of those. After 077 and 011, the pattern expects a digit, but it sees ., so the match fails. There is no partial match here, which is why there is no false alarm.
+
+

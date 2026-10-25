@@ -1,0 +1,18 @@
+[
+  {
+    "type": "name", 
+    "value": "Nimal test user"
+  },
+  {
+    "type": "phone", 
+    "value": "077.123.4567"
+  },
+    {
+    "type": "phone", 
+    "value": "011.234.5678"
+  },
+  {
+    "type": "email", 
+    "value": "a@b.lk"
+  }
+]
