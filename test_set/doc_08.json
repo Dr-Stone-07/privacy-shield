@@ -1,0 +1,18 @@
+[
+  {
+    "type": "name", 
+    "value": "Silva"
+  },
+  {
+    "type": "phone", 
+    "value": "0771234567"
+  },
+  {
+    "type": "email", 
+    "value": "silva_99@mail.example.co.lk"
+  },
+  {
+    "type": "nic", 
+    "value": "987654321v"
+  }
+]

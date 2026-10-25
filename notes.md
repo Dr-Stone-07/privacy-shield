@@ -46,3 +46,19 @@ Why it happened :-
 - The [ -]? piece can match a space, a dash, or nothing. A dot is none of those. After 077 and 011, the pattern expects a digit, but it sees ., so the match fails. There is no partial match here, which is why there is no false alarm.
 
 
+.....For doc_08.txt.....
+
+My guess :-
+All phone number, Email and nic will come as hits. There will be not misses or false alarms.
+
+Results :-
+HIT: phone 0771234567
+HIT: email silva_99@mail.example.co.lk
+HIT: nic 987654321v
+
+Why it happened :-
+- The quotes around the phone: \b needs a letter or digit on one side only. A quote mark is not a letter or digit, so there is an edge between " and 0.
+- The NIC at the start of the text: \b also matches at the very start of a text, when the first character is a digit.
+- The time 10:30: it has only 4 digits, so no pattern wants it.
+
+
