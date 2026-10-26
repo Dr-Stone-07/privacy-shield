@@ -61,6 +61,7 @@ Why it happened :-
 - The NIC at the start of the text: \b also matches at the very start of a text, when the first character is a digit.
 - The time 10:30: it has only 4 digits, so no pattern wants it.
 
+
 .....For doc_09.txt.....
 
 My guess :-
@@ -74,6 +75,7 @@ HIT: card 5555 5555 5555 4444
 
 Why it happened :-
 - Phone number has a line break at the middle. A line break is not considered in the Pattern. 
+
 
 .....For doc_10.txt.....
 
@@ -92,6 +94,7 @@ Why it happend :-
 - 0123456789: It starts with 0 and has 10 digits, which is the local phone shape.
 - 123456789V: It has 9 digits and a V, which is the old NIC shape.
 - report@2026.pdf: It has some text, an @, and a domain that ends in a letter or digit. Nothing in the email pattern says what the ending must be.
+
 
 .....Fixes After 10 Docs.....
 
