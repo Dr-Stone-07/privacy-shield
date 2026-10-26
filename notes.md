@@ -93,8 +93,15 @@ Why it happend :-
 - 123456789V: It has 9 digits and a V, which is the old NIC shape.
 - report@2026.pdf: It has some text, an @, and a domain that ends in a letter or digit. Nothing in the email pattern says what the ending must be.
 
-Baseline before fixes: hit 22, miss 6, false alarm 6
+.....Fixes After 10 Docs.....
 
-Normal phone pattern changes to ---> \b0\d(?:[ .-]?\d){8}\b. The pattern to find +94 numbers were not changed.
+- Baseline before fixes: hit 22, miss 6, false alarm 6
 
-After that reults were: hit 25, miss 3, false alarm 6
+- Normal phone pattern changes to ---> \b0\d(?:[ .-]?\d){8}\b. The pattern to find +94 numbers were not changed.
+After that reults were: hit 25, miss 3, false alarm 6.
+
+- Fix added to identify '+' sign in a email.
+After that reults were: hit 26, miss 2, false alarm 5.
+
+- Fix added to phone to identify numbers like (077) 123 4567. New pattern: \(?\b0\d(?:[) .-]{0,2}\d){8}\b
+After that results were: hit 27, miss 2, false alarm 5.

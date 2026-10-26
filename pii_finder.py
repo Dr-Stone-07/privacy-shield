@@ -2,8 +2,8 @@ import re
 from luhn import luhn_check
 
 PATTERNS = {
-    "phone": r"\+\d{2}[ -]?\d{2}[ -]?\d{3}[ -]?\d{4}\b|\b0\d(?:[ .-]?\d){8}\b", 
-    "email": r"[\w.]+@[\w.]+\w", 
+    "phone": r"\+\d{2}[ -]?\d{2}[ -]?\d{3}[ -]?\d{4}\b|\(?\b0\d(?:[) .-]{0,2}\d){8}\b", 
+    "email": r"[\w.+]+@[\w.]+\w", 
     "nic": r"\b\d{9}[VvXx]\b|\b\d{12}\b",
     "card": r"\b\d(?:[ -]?\d){12,18}\b"
 }
