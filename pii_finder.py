@@ -9,15 +9,18 @@ PATTERNS = {
 }
 
 def find_pii(text):
-    results = []
+    results = []      # the list we will return (made fresh on every call)
     for name, pattern in PATTERNS.items():
         for m in re.finditer(pattern, text):
             if name == "card":
                 if not luhn_check(m.group().replace(" ", "").replace("-", "")):
                     continue
+
+            # Save the finding. start and end tell us WHERE it is in the text.
             results.append({"type": name, "value": m.group(), "start": m.start(), "end": m.end()})
     return results
 
+# This block runs only when we run THIS file directly, not when another file imports it.
 if __name__ == "__main__":
     with open("test_set/doc_01.txt", "r", encoding="utf-8") as f:
         text = f.read()
