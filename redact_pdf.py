@@ -33,6 +33,6 @@ print("\nMetadata after clearing:")
 print(doc.metadata)
 
 # Save with garbage collection
-doc.save("test_set/doc_01_redacted.pdf", garbage=4)
+doc.save("redacted_files/doc_01_redacted.pdf", garbage=4)
 
 doc.close()
