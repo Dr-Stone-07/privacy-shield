@@ -31,7 +31,7 @@ def page_to_png(pdf_path, page_number, png_path, zoom=2):
 
 # Convert page 0 of the redacted PDF
 result = page_to_png(
-"redacted_files/doc_01_redacted.pdf",0,"previews/doc_01_page_1.png",zoom=2
+"redacted_files/doc_02_redacted.pdf",0,"previews/doc_02_page_1.png",zoom=2
 )
 
 print("Image saved:", result)
