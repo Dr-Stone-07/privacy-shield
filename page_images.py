@@ -6,10 +6,12 @@ import pymupdf
 def page_to_png(pdf_path, page_number, png_path, zoom=2):
 
     # Create the output folder if it doesn't exist
-    os.makedirs(os.path.dirname(png_path), exist_ok=True)
+    folder = os.path.dirname(png_path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
 
     # Open the PDF
-    doc = pymupdf.open("redacted_files/doc_01_redacted.pdf")
+    doc = pymupdf.open(pdf_path)
 
     # Select the requested page
     page = doc[page_number]
@@ -18,7 +20,7 @@ def page_to_png(pdf_path, page_number, png_path, zoom=2):
     pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
 
     # Save the PNG image
-    pix.save("previews/doc_01_page_1.png")
+    pix.save(png_path)
 
     # Close the PDF
     doc.close()
