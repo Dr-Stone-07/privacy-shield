@@ -1,3 +1,4 @@
+import os   
 from rapidocr import RapidOCR
 from pii_finder import find_pii
 from PIL import Image, ImageDraw
@@ -119,45 +120,54 @@ def redact_image(image_path, output_path, margin=3):
         x1 = max(box[2] for box in hit_boxes)
         y1 = max(box[3] for box in hit_boxes)
 
+        # CHANGED: work out the painted rectangle once (margin added, kept inside the image)
+        paint_box = [
+            max(0, x0 - margin),
+            max(0, y0 - margin),
+            min(img.width - 1, x1 + margin),
+            min(img.height - 1, y1 + margin)
+        ]
+
         # Draw black rectangle
-        draw.rectangle(
-            (
-                max(0, x0 - margin),
-                max(0, y0 - margin),
-                min(img.width - 1, x1 + margin),
-                min(img.height - 1, y1 + margin)
-            ),
-            fill=(0, 0, 0)
-        )
+        draw.rectangle(tuple(paint_box), fill=(0, 0, 0))
 
         # Store information about the redacted item
         hidden.append({
             "type": pii_type,
             "value": value,
+            "page": 0,                                    # NEW: images have one page
             "words": [word["text"] for word in hit_words],
-            "box": [x0, y0, x1, y1]
+            "box": paint_box                              # CHANGED: the area we really painted
         })
+
+    # NEW: create the output folder if it does not exist
+    folder = os.path.dirname(output_path)
+    if folder:
+        os.makedirs(folder, exist_ok=True)
 
     # Save redacted image
     img.save(output_path)
 
-    return hidden
+    # CHANGED: return both the saved path and the list of what was hidden
+    return output_path, hidden
 
 
 # 4. Run test only when this file is executed directly
 if __name__ == "__main__":
 
-    hidden = redact_image(
+    output_path, hidden = redact_image(    # CHANGED: unpack both values
         "test_set/images/doc_01_screenshot.png",
         "previews/doc_01_ocr_redacted.png"
     )
 
+    print("\nRedacted image saved:", output_path)
     print("\nRedacted information:")
 
     for item in hidden:
 
         print(
             f'{item["type"]} {item["value"]} '
+            f'-> page {item["page"]} '
             f'-> words: {item["words"]} '
             f'-> box: {item["box"]}'
         )
