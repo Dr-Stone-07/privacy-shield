@@ -1,4 +1,4 @@
-import os   
+import os
 from rapidocr import RapidOCR
 from pii_finder import find_pii
 from PIL import Image, ImageDraw
@@ -96,7 +96,8 @@ def redact_image(image_path, output_path, margin=3):
         # Check text positions
         if text[start:end] != value:
 
-            print("WARNING: Text position mismatch:", value)
+            # Do not print the value: logs must not contain private data
+            print("WARNING: Text position mismatch for type:", pii_type)
             continue
 
         # Find overlapping words
@@ -109,7 +110,7 @@ def redact_image(image_path, output_path, margin=3):
 
         if not hit_words:
 
-            print("WARNING: No matching OCR words:", value)
+            print("WARNING: No matching OCR words for type:", pii_type)
             continue
 
         # Get bounding boxes
@@ -120,7 +121,7 @@ def redact_image(image_path, output_path, margin=3):
         x1 = max(box[2] for box in hit_boxes)
         y1 = max(box[3] for box in hit_boxes)
 
-        # CHANGED: work out the painted rectangle once (margin added, kept inside the image)
+        # Work out the painted rectangle once (margin added, kept inside the image)
         paint_box = [
             max(0, x0 - margin),
             max(0, y0 - margin),
@@ -135,12 +136,12 @@ def redact_image(image_path, output_path, margin=3):
         hidden.append({
             "type": pii_type,
             "value": value,
-            "page": 0,                                    # NEW: images have one page
+            "page": 0,                                    # images have one page
             "words": [word["text"] for word in hit_words],
-            "box": paint_box                              # CHANGED: the area we really painted
+            "box": paint_box                              # the area we really painted
         })
 
-    # NEW: create the output folder if it does not exist
+    # Create the output folder if it does not exist
     folder = os.path.dirname(output_path)
     if folder:
         os.makedirs(folder, exist_ok=True)
@@ -148,14 +149,14 @@ def redact_image(image_path, output_path, margin=3):
     # Save redacted image
     img.save(output_path)
 
-    # CHANGED: return both the saved path and the list of what was hidden
+    # Return both the saved path and the list of what was hidden
     return output_path, hidden
 
 
 # 4. Run test only when this file is executed directly
 if __name__ == "__main__":
 
-    output_path, hidden = redact_image(    # CHANGED: unpack both values
+    output_path, hidden = redact_image(
         "test_set/images/doc_01_screenshot.png",
         "previews/doc_01_ocr_redacted.png"
     )

@@ -1,2 +1,10 @@
 .venv/
 __pycache__/
+
+# generated outputs
+previews/
+redacted_files/
+
+# test images and PDFs (they can carry metadata)
+test_set/images/
+test_set/*.pdf
