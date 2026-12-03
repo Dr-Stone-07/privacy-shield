@@ -1,3 +1,5 @@
+# Week 1: final result
+
 .....For doc_05.txt.....
 
 My guess :- 
@@ -108,3 +110,38 @@ After that reults were: hit 26, miss 2, false alarm 5.
 
 - Fix added to phone to identify numbers like (077) 123 4567. New pattern: \(?\b0\d(?:[) .-]{0,2}\d){8}\b
 After that results were: hit 27, miss 2, false alarm 5.
+
+
+# Week 2: PDF redaction
+
+- PyMuPDF: read text, search_for gives a list of boxes, add_redact_annot marks a box, apply_redactions removes the text (once per page), save to a NEW file.
+
+- Bug found: only page 1 was redacted because the code used doc[0]. Fixed with a loop over all pages.
+
+- Metadata (author, creator, dates) is cleared. The original PDFs carried my real name. Never print metadata in logs.
+
+- verify_redaction.py: SAFE on the redacted PDFs, LEAK on the originals (so the test can fail).
+
+- page_to_png and pdf_to_pngs make the preview images.
+
+- Known limit: the verify check can say SAFE if a value is split by a line break in the PDF text.
+
+
+# Week 3: images and OCR
+
+- Pillow: drew a black box on a screenshot (boxes measured on the saved image).
+
+- OCR (rapidocr): reads the words with their boxes. Default models are about 32 MB and come inside the pip package. OCR needs no internet, but result.vis() does, so it is never used in the app.
+
+- OCR time for one screenshot: about 0.9 seconds. Gray copy gave the same text, so the pipeline uses the color image.
+
+- redact_image: matches each finding to OCR words by position and paints the union of their boxes. It returns the path and a list of what was hidden.
+
+- redact_document(path): text PDF = real redaction, scanned PDF = OCR then a NEW PDF built from the redacted images, image = OCR + black boxes.
+
+- Each hidden item stores page, box, and unit (pt for text PDFs, px for images).
+
+- Test result (5 files): doc_02.pdf (text), scanned_01.pdf (ocr), doc_01_screenshot.png, doc_02_photo.jpg (phone photo), doc_01_half.png. Readable before / after: 7/0, 4/0, 4/0, 4/0, 4/0. PDF metadata empty: True. ALL FILES PASSED.
+
+- Bug found: Windows refused to replace an output PDF that was open in a viewer. Fix: free_output_path picks a free file name.
+
