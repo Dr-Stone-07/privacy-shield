@@ -1,14 +1,332 @@
-import sys
+import sys   # used when starting and closing the application
+import os    # provides functions for working with file paths
+import io    # keeps the thumbnail in memory (no file is written to the disk)
+
+import pymupdf
+from PIL import Image, ImageOps
 
 from PySide6.QtWidgets import (
     QApplication,
     QWidget,
+    QFrame,
     QLabel,
+    QPushButton,
+    QFileDialog,
     QHBoxLayout,
-    QVBoxLayout
+    QVBoxLayout,
+    QStackedLayout    # shows ONE of several widgets at a time
 )
 
-from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap    # an image that a QLabel can show
+from PySide6.QtCore import Qt, Signal
+
+# The file types the app accepts, used for dropping
+SUPPORTED = (".pdf", ".png", ".jpg", ".jpeg")
+
+# The size of the thumbnail in pixels
+THUMB_SIZE = 260
+
+# Button looks
+GREEN_BUTTON = (
+    "QPushButton { padding: 14px 28px; font-size: 16px; font-weight: bold;"
+    " background: #2e8b57; color: white; border: none; border-radius: 8px; }"
+    "QPushButton:hover { background: #3aa86b; }"
+)
+
+LINK_BUTTON = (
+    "QPushButton { color: gray; border: none; padding: 6px; }"
+    "QPushButton:hover { color: white; }"
+)
+
+
+# Make a small picture of the first page, and a short info text.
+# Everything stays in memory: no thumbnail file is saved.
+def make_thumbnail(path, size=THUMB_SIZE):
+
+    if path.lower().endswith(".pdf"):
+
+        doc = pymupdf.open(path)
+
+        try:
+
+            if doc.needs_pass:
+                raise ValueError("The PDF needs a password")
+
+            page_count = len(doc)
+
+            if page_count == 0:
+                raise ValueError("The PDF has no pages")
+
+            # Draw page 1 as an image, and keep it as PNG bytes
+            png_bytes = doc[0].get_pixmap(matrix=pymupdf.Matrix(1, 1)).tobytes("png")
+
+        finally:
+            doc.close()
+
+        info = f"PDF, {page_count} page" + ("s" if page_count != 1 else "")
+
+    else:
+
+        with Image.open(path) as img:
+
+            # Fix the rotation of phone photos, then make the image smaller
+            img = ImageOps.exif_transpose(img)
+            img = img.convert("RGB")
+            img.thumbnail((size * 2, size * 2))
+
+            buffer = io.BytesIO()
+            img.save(buffer, format="PNG")
+            png_bytes = buffer.getvalue()
+
+        info = "Image"
+
+    # Turn the PNG bytes into a QPixmap, and fit it into the box
+    pixmap = QPixmap()
+
+    if not pixmap.loadFromData(png_bytes):
+        raise ValueError("Could not read the picture")
+
+    pixmap = pixmap.scaled(
+        size,
+        size,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation
+    )
+
+    return pixmap, info
+
+
+class DropBox(QFrame):
+
+    file_chosen = Signal(str)         # a file was added (it is shown, not processed yet)
+    process_requested = Signal(str)   # the user pressed the next-step button
+    file_removed = Signal()           # the user removed the file
+    error_happened = Signal(str)      # a message for the user
+
+    def __init__(self):
+        super().__init__()
+
+        # Name used by the style rules below, so only this frame gets the border
+        self.setObjectName("dropbox")
+
+        # Allow this box to accept dragged files
+        self.setAcceptDrops(True)
+
+        # Store the two border styles
+        self.normal_style = "QFrame#dropbox { border: 2px dashed gray; }"
+        self.drag_style = "QFrame#dropbox { border: 3px solid #2e8b57; }"
+
+        # Set the normal border
+        self.setStyleSheet(self.normal_style)
+
+        # The path of the file that is shown now (None = no file yet)
+        self.current_path = None
+
+        # View 1: no file yet
+        self.select_button = QPushButton("Select PDF or image")
+        self.select_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.select_button.setStyleSheet(GREEN_BUTTON)
+        self.select_button.clicked.connect(self.choose_file)
+
+        self.hint = QLabel("or drop a PDF or image here")
+        self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hint.setStyleSheet("color: gray;")
+
+        empty_layout = QVBoxLayout()
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(self.select_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(self.hint)
+        empty_layout.addStretch(1)
+
+        self.empty_view = QWidget()
+        self.empty_view.setLayout(empty_layout)
+
+        # View 2: a file is added 
+        self.thumbnail = QLabel()
+        self.thumbnail.setStyleSheet("border: 1px solid #555;")
+
+        self.name_label = QLabel()
+        self.name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.name_label.setWordWrap(True)
+        self.name_label.setStyleSheet("font-weight: bold;")
+
+        self.info_label = QLabel()
+        self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.info_label.setStyleSheet("color: gray;")
+
+        # The next-step button (in Topic 4 it starts the processing)
+        self.process_button = QPushButton("Hide private data")
+        self.process_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.process_button.setStyleSheet(GREEN_BUTTON)
+        self.process_button.clicked.connect(self.request_processing)
+
+        self.remove_button = QPushButton("Remove file")
+        self.remove_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.remove_button.setStyleSheet(LINK_BUTTON)
+        self.remove_button.clicked.connect(self.clear_file)
+
+        file_layout = QVBoxLayout()
+        file_layout.addStretch(1)
+        file_layout.addWidget(self.thumbnail, alignment=Qt.AlignmentFlag.AlignCenter)
+        file_layout.addWidget(self.name_label)
+        file_layout.addWidget(self.info_label)
+        file_layout.addSpacing(10)
+        file_layout.addWidget(self.process_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        file_layout.addWidget(self.remove_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        file_layout.addStretch(1)
+
+        self.file_view = QWidget()
+        self.file_view.setLayout(file_layout)
+
+        # Show ONE view at a time 
+        self.stack = QStackedLayout()
+        self.stack.addWidget(self.empty_view)   # index 0
+        self.stack.addWidget(self.file_view)    # index 1
+        self.setLayout(self.stack)
+
+    def choose_file(self):
+
+        # Open the Windows file window. It returns (path, selected filter).
+        # Keep the file types in the filter text in sync with SUPPORTED.
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select a PDF or image",
+            "",
+            "PDF and images (*.pdf *.png *.jpg *.jpeg)"
+        )
+
+        # An empty path means the user pressed Cancel
+        if path:
+            self.set_file(path)
+
+    def set_file(self, path):
+
+        # Make the thumbnail first. If it fails, keep what is shown now.
+        try:
+            pixmap, info = make_thumbnail(path)
+
+        except (ValueError, OSError, RuntimeError):
+            # The file is damaged, empty, or password-protected.
+            # The message does not contain the file name.
+            self.error_happened.emit(
+                "Could not open this file. It may be damaged or password-protected."
+            )
+            return
+
+        self.current_path = path
+
+        self.thumbnail.setPixmap(pixmap)
+        self.name_label.setText(os.path.basename(path))
+        self.info_label.setText(info)
+
+        # Switch to the file view
+        self.stack.setCurrentIndex(1)
+
+        self.file_chosen.emit(path)
+
+    def clear_file(self):
+
+        self.current_path = None
+
+        # Remove the picture of the original page from memory
+        self.thumbnail.clear()
+
+        # Back to the "select a file" view
+        self.stack.setCurrentIndex(0)
+
+        self.file_removed.emit()
+
+    def request_processing(self):
+
+        if self.current_path:
+            self.process_requested.emit(self.current_path)
+
+    def path_from_event(self, event):
+
+        # Return the path of the first dragged file, or None if we do not accept it
+        if not event.mimeData().hasUrls():
+            return None
+
+        urls = event.mimeData().urls()
+
+        if not urls:
+            return None
+
+        path = urls[0].toLocalFile()
+
+        if path.lower().endswith(SUPPORTED):
+            return path
+
+        return None
+
+    def dragEnterEvent(self, event):
+
+        if self.path_from_event(event):
+
+            # Accept the drag and turn the border green
+            event.acceptProposedAction()
+            self.setStyleSheet(self.drag_style)
+
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+
+        # Restore the normal dashed border
+        self.setStyleSheet(self.normal_style)
+
+        event.accept()
+
+    def dropEvent(self, event):
+
+        # Restore the normal dashed border
+        self.setStyleSheet(self.normal_style)
+
+        path = self.path_from_event(event)
+
+        if path:
+            self.set_file(path)
+            event.acceptProposedAction()
+
+        else:
+            event.ignore()
+
+
+# The result area. It is shown only after the data is hidden.
+# In Topics 3 and 5 it also gets the page image, the page buttons, and Save.
+class PreviewPanel(QFrame):
+
+    new_file_requested = Signal()     # the user wants to process another file
+
+    def __init__(self):
+        super().__init__()
+
+        # Name used by the style rule below
+        self.setObjectName("preview")
+        self.setStyleSheet("QFrame#preview { border: 2px dashed gray; }")
+
+        # The redacted page will be shown here. For now it shows text.
+        self.image_label = QLabel("Preview")
+        self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        # Goes back to the "select a file" step
+        self.new_button = QPushButton("Process another file")
+        self.new_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.new_button.setStyleSheet(LINK_BUTTON)
+        self.new_button.clicked.connect(self.request_new_file)
+
+        layout = QVBoxLayout()
+        layout.addWidget(self.image_label, 1)
+        layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.setLayout(layout)
+
+    def set_text(self, text):
+
+        self.image_label.setText(text)
+
+    def request_new_file(self):
+
+        self.new_file_requested.emit()
 
 
 class MainWindow(QWidget):
@@ -16,30 +334,35 @@ class MainWindow(QWidget):
     def __init__(self):
         super().__init__()
 
-        # Create the three labels
-        left = QLabel("Drop a PDF or image here")
-        right = QLabel("Preview")
+        # Create the three areas
+        left = DropBox()
+        preview = PreviewPanel()     # CHANGED: a real class, not a plain label
         bottom = QLabel("Chat")
 
-        # Same look for all three labels
-        for label in (left, right, bottom):
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            label.setStyleSheet("border: 2px dashed gray;")
+        # Keep references to the widgets we change later
+        self.left = left
+        self.preview = preview       # CHANGED: was self.right
+        self.bottom = bottom
 
-        # Center the text inside each label
-        left.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        right.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Connect the signals to methods
+        self.left.file_chosen.connect(self.on_file_chosen)
+        self.left.process_requested.connect(self.on_process_requested)
+        self.left.file_removed.connect(self.on_file_removed)
+        self.left.error_happened.connect(self.bottom.setText)
+        self.preview.new_file_requested.connect(self.on_new_file_requested)   # NEW
+
+        # Center the text inside the chat label and give it a dashed border
         bottom.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        # Add a dashed border to each label
-        left.setStyleSheet("border: 2px dashed gray;")
-        right.setStyleSheet("border: 2px dashed gray;")
         bottom.setStyleSheet("border: 2px dashed gray;")
 
-        # Arrange the left and right labels in a row
+        # The preview is hidden until there is a result to show
+        preview.hide()
+
+        # Arrange the file area and the preview in a row.
+        # Only one of them is visible at a time, so it fills the whole row.
         top_row = QHBoxLayout()
-        top_row.addWidget(left)
-        top_row.addWidget(right)
+        top_row.addWidget(left, 1)
+        top_row.addWidget(preview, 1)
 
         # Arrange the top row and bottom label in a column
         main = QVBoxLayout()
@@ -52,6 +375,48 @@ class MainWindow(QWidget):
         # Set the window title and size
         self.setWindowTitle("Privacy Shield")
         self.resize(900, 600)
+
+    # Show only the file area (states 1 and 2)
+    def show_input_view(self):
+
+        self.preview.hide()
+        self.left.show()
+
+    # Show only the preview (state 3). A hidden widget takes no space.
+    def show_result_view(self, text):
+
+        self.left.hide()
+        self.preview.set_text(text)
+        self.preview.show()
+
+    def on_file_chosen(self, path):
+
+        # A new file has no result yet, so only the file area is shown
+        self.show_input_view()
+
+        self.bottom.setText('File added. Press "Hide private data" to start.')
+
+    def on_process_requested(self, path):
+
+        # TEMPORARY: Topic 4 replaces this with redact_document in a background thread.
+        # For now it only lets you see the new layout.
+        self.show_result_view("Preview\n(the redacted page will appear here)")
+
+        self.bottom.setText("Processing starts here (Topic 4).")
+
+    def on_file_removed(self):
+
+        # No file means no preview
+        self.show_input_view()
+
+        self.bottom.setText("Chat")
+
+    # NEW: the user pressed "Process another file"
+    def on_new_file_requested(self):
+
+        # clear_file() also removes the old page picture from memory,
+        # and it sends file_removed, which shows the file area again
+        self.left.clear_file()
 
 
 if __name__ == "__main__":
