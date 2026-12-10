@@ -3,8 +3,9 @@ import pymupdf
 from pii_finder import find_pii
 
 
-# Redact every page of a PDF and save the result as a NEW file
-def redact_pdf(input_path, output_path):
+# Redact every page of a PDF and save the result as a NEW file.
+# types: a set like {"phone", "email"}, or None for all types.
+def redact_pdf(input_path, output_path, types=None):
 
     # Create the output folder if it does not exist
     folder = os.path.dirname(output_path)
@@ -21,7 +22,7 @@ def redact_pdf(input_path, output_path):
         for page in doc:
 
             text = page.get_text()
-            results = find_pii(text)
+            results = find_pii(text, types)       # CHANGED: pass the chosen types
 
             for item in results:
 

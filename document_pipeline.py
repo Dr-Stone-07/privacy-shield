@@ -3,9 +3,9 @@ import tempfile
 import pymupdf
 
 from PIL import Image, ImageOps
-
 from redact_pdf import redact_pdf
 from ocr_redact import redact_image
+from pii_finder import check_types
 
 
 # NEW: return a path we can really write to.
@@ -167,7 +167,11 @@ def images_to_pdf(image_paths, output_path):
 
 
 # Main document processing function
-def redact_document(path, out_folder="redacted_files"):
+# types: a set like {"phone", "email"}, or None for all types.
+def redact_document(path, out_folder="redacted_files", types=None):    # CHANGED: new parameter
+
+    # Stop early, before any file is touched, if the choice is empty or unknown
+    check_types(types)
 
     os.makedirs(out_folder, exist_ok=True)
 
@@ -183,7 +187,6 @@ def redact_document(path, out_folder="redacted_files"):
     # IMAGE FILES: PNG, JPG, JPEG
     if extension in [".png", ".jpg", ".jpeg"]:
 
-        # CHANGED: free output path
         output_path = free_output_path(
             os.path.join(out_folder, name + "_redacted.png")
         )
@@ -201,10 +204,11 @@ def redact_document(path, out_folder="redacted_files"):
                 img = ImageOps.exif_transpose(img)
                 img.convert("RGB").save(corrected_path)
 
-            # Unpack both returned values
+            # CHANGED: pass the chosen types (keyword, because margin comes before it)
             redacted_path, items = redact_image(
                 corrected_path,
-                output_path
+                output_path,
+                types=types
             )
 
         hidden = format_hidden(items, 0, "px")
@@ -222,7 +226,6 @@ def redact_document(path, out_folder="redacted_files"):
     # PDF FILES
     elif extension == ".pdf":
 
-        # CHANGED: free output path
         output_path = free_output_path(
             os.path.join(out_folder, name + "_redacted.pdf")
         )
@@ -230,9 +233,11 @@ def redact_document(path, out_folder="redacted_files"):
         # TEXT-BASED PDF
         if pdf_has_text(path):
 
+            # CHANGED: pass the chosen types
             output_path, hidden = redact_pdf(
                 path,
-                output_path
+                output_path,
+                types
             )
 
             # redact_pdf boxes are in PDF points
@@ -274,7 +279,6 @@ def redact_document(path, out_folder="redacted_files"):
                         pix.save(temp_path)
 
                         # Redact the rendered page
-                        # CHANGED: free output path
                         redacted_path = free_output_path(
                             os.path.join(
                                 "previews",
@@ -282,10 +286,11 @@ def redact_document(path, out_folder="redacted_files"):
                             )
                         )
 
-                        # Unpack both returned values
+                        # CHANGED: pass the chosen types
                         redacted_path, items = redact_image(
                             temp_path,
-                            redacted_path
+                            redacted_path,
+                            types=types
                         )
 
                         # Add page number to every hidden item.
@@ -320,20 +325,3 @@ def redact_document(path, out_folder="redacted_files"):
     else:
 
         raise ValueError("Unsupported file type")
-
-
-# Test only when this file is executed directly
-if __name__ == "__main__":
-
-    result = redact_document("test_set/doc_02.pdf")
-
-    print("\nDocument processing result:")
-
-    print("Mode:", result["mode"])
-    print("Output:", result["output_path"])
-    print("Pages:", result["pages"])
-
-    print("\nHidden information:")
-
-    for item in result["hidden"]:
-        print(item)

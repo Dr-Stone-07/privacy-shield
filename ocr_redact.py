@@ -71,13 +71,14 @@ def build_text(words):
 
 
 # 3. Redact sensitive information from an image
-def redact_image(image_path, output_path, margin=3):
+# types: a set like {"phone", "email"}, or None for all types.
+def redact_image(image_path, output_path, margin=3, types=None):
 
     words = ocr_words(image_path)
 
     text, spans = build_text(words)
 
-    results = find_pii(text)
+    results = find_pii(text, types)
 
     img = Image.open(image_path).convert("RGB")
 

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QLabel,
     QPushButton,
+    QCheckBox,        # NEW: the tick boxes
     QFileDialog,
     QHBoxLayout,
     QVBoxLayout,
@@ -20,17 +21,27 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QPixmap    # an image that a QLabel can show
 from PySide6.QtCore import Qt, Signal
 
-# The file types the app accepts, used for dropping
+# The file types the app accepts (used for dropping)
 SUPPORTED = (".pdf", ".png", ".jpg", ".jpeg")
 
-# The size of the thumbnail in pixels
-THUMB_SIZE = 260
+# The size of the thumbnail in pixels (CHANGED: smaller, so the tick boxes fit)
+THUMB_SIZE = 170
+
+# NEW: the types the user can choose.
+# (the key that find_pii uses, the text shown to the user)
+TYPE_OPTIONS = [
+    ("phone", "Phone numbers"),
+    ("email", "Emails"),
+    ("card", "Card numbers"),
+    ("nic", "ID numbers (NIC)"),
+]
 
 # Button looks
 GREEN_BUTTON = (
     "QPushButton { padding: 14px 28px; font-size: 16px; font-weight: bold;"
     " background: #2e8b57; color: white; border: none; border-radius: 8px; }"
     "QPushButton:hover { background: #3aa86b; }"
+    "QPushButton:disabled { background: #444; color: #888; }"   # NEW
 )
 
 LINK_BUTTON = (
@@ -98,15 +109,15 @@ def make_thumbnail(path, size=THUMB_SIZE):
 
 class DropBox(QFrame):
 
-    file_chosen = Signal(str)         # a file was added (it is shown, not processed yet)
-    process_requested = Signal(str)   # the user pressed the next-step button
-    file_removed = Signal()           # the user removed the file
-    error_happened = Signal(str)      # a message for the user
+    file_chosen = Signal(str)               # a file was added (it is shown, not processed yet)
+    process_requested = Signal(str, object) # CHANGED: the file path AND the set of chosen types
+    file_removed = Signal()                 # the user removed the file
+    error_happened = Signal(str)            # a message for the user
 
     def __init__(self):
         super().__init__()
 
-        # Name used by the style rules below, so only this frame gets the border
+        # Name used by the style rules below (so only this frame gets the border)
         self.setObjectName("dropbox")
 
         # Allow this box to accept dragged files
@@ -122,7 +133,7 @@ class DropBox(QFrame):
         # The path of the file that is shown now (None = no file yet)
         self.current_path = None
 
-        # View 1: no file yet
+        # ---------- View 1: no file yet ----------
         self.select_button = QPushButton("Select PDF or image")
         self.select_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.select_button.setStyleSheet(GREEN_BUTTON)
@@ -141,7 +152,7 @@ class DropBox(QFrame):
         self.empty_view = QWidget()
         self.empty_view.setLayout(empty_layout)
 
-        # View 2: a file is added 
+        # ---------- View 2: a file is added ----------
         self.thumbnail = QLabel()
         self.thumbnail.setStyleSheet("border: 1px solid #555;")
 
@@ -154,7 +165,46 @@ class DropBox(QFrame):
         self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.info_label.setStyleSheet("color: gray;")
 
-        # The next-step button (in Topic 4 it starts the processing)
+        # NEW: what to hide
+        # "Hide all" ticks or unticks every type below it.
+        self.all_box = QCheckBox("Hide all sensitive data")
+        self.all_box.setChecked(True)
+        self.all_box.clicked.connect(self.on_all_clicked)
+
+        # Names need the NER model (Week 5). Until then the box is disabled,
+        # and the text says clearly that names stay visible.
+        self.names_box = QCheckBox("Names (not available yet: names stay visible)")
+        self.names_box.setEnabled(False)
+
+        # One box for each type in TYPE_OPTIONS. All are ticked at the start (safe default).
+        self.type_boxes = {}
+
+        for key, label in TYPE_OPTIONS:
+            box = QCheckBox(label)
+            box.setChecked(True)
+            box.clicked.connect(self.on_type_clicked)
+            self.type_boxes[key] = box
+
+        # Shown only when nothing is ticked
+        self.choice_hint = QLabel("Tick at least one type.")
+        self.choice_hint.setStyleSheet("color: #e0a030;")
+        self.choice_hint.hide()
+
+        ticks_layout = QVBoxLayout()
+        ticks_layout.setContentsMargins(0, 0, 0, 0)
+        ticks_layout.setSpacing(2)
+        ticks_layout.addWidget(self.all_box)
+        ticks_layout.addWidget(self.names_box)
+
+        for box in self.type_boxes.values():
+            ticks_layout.addWidget(box)
+
+        ticks_layout.addWidget(self.choice_hint)
+
+        self.ticks = QWidget()
+        self.ticks.setLayout(ticks_layout)
+
+        # The next-step button
         self.process_button = QPushButton("Hide private data")
         self.process_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.process_button.setStyleSheet(GREEN_BUTTON)
@@ -170,6 +220,8 @@ class DropBox(QFrame):
         file_layout.addWidget(self.thumbnail, alignment=Qt.AlignmentFlag.AlignCenter)
         file_layout.addWidget(self.name_label)
         file_layout.addWidget(self.info_label)
+        file_layout.addSpacing(8)
+        file_layout.addWidget(self.ticks, alignment=Qt.AlignmentFlag.AlignCenter)   # NEW
         file_layout.addSpacing(10)
         file_layout.addWidget(self.process_button, alignment=Qt.AlignmentFlag.AlignCenter)
         file_layout.addWidget(self.remove_button, alignment=Qt.AlignmentFlag.AlignCenter)
@@ -178,11 +230,51 @@ class DropBox(QFrame):
         self.file_view = QWidget()
         self.file_view.setLayout(file_layout)
 
-        # Show ONE view at a time 
+        # ---------- Show ONE view at a time ----------
         self.stack = QStackedLayout()
         self.stack.addWidget(self.empty_view)   # index 0
         self.stack.addWidget(self.file_view)    # index 1
         self.setLayout(self.stack)
+
+    # NEW: the user clicked "Hide all sensitive data"
+    def on_all_clicked(self, checked):
+
+        for box in self.type_boxes.values():
+            box.setChecked(checked)
+
+        self.update_choice()
+
+    # NEW: the user clicked one type. "Hide all" is ticked only if every type is ticked.
+    def on_type_clicked(self, checked):
+
+        all_ticked = all(box.isChecked() for box in self.type_boxes.values())
+
+        self.all_box.setChecked(all_ticked)
+
+        self.update_choice()
+
+    # NEW: the set of chosen types, like {"phone", "email"}
+    def selected_types(self):
+
+        return {key for key, box in self.type_boxes.items() if box.isChecked()}
+
+    # NEW: the green button works only if something is ticked
+    def update_choice(self):
+
+        has_choice = len(self.selected_types()) > 0
+
+        self.process_button.setEnabled(has_choice)
+        self.choice_hint.setVisible(not has_choice)
+
+    # NEW: back to the safe default (everything ticked)
+    def reset_ticks(self):
+
+        self.all_box.setChecked(True)
+
+        for box in self.type_boxes.values():
+            box.setChecked(True)
+
+        self.update_choice()
 
     def choose_file(self):
 
@@ -219,6 +311,9 @@ class DropBox(QFrame):
         self.name_label.setText(os.path.basename(path))
         self.info_label.setText(info)
 
+        # NEW: every new file starts with everything ticked
+        self.reset_ticks()
+
         # Switch to the file view
         self.stack.setCurrentIndex(1)
 
@@ -231,6 +326,9 @@ class DropBox(QFrame):
         # Remove the picture of the original page from memory
         self.thumbnail.clear()
 
+        # NEW: back to the safe default
+        self.reset_ticks()
+
         # Back to the "select a file" view
         self.stack.setCurrentIndex(0)
 
@@ -238,8 +336,11 @@ class DropBox(QFrame):
 
     def request_processing(self):
 
-        if self.current_path:
-            self.process_requested.emit(self.current_path)
+        types = self.selected_types()
+
+        # CHANGED: send the chosen types together with the path
+        if self.current_path and types:
+            self.process_requested.emit(self.current_path, types)
 
     def path_from_event(self, event):
 
@@ -336,12 +437,12 @@ class MainWindow(QWidget):
 
         # Create the three areas
         left = DropBox()
-        preview = PreviewPanel()     # CHANGED: a real class, not a plain label
+        preview = PreviewPanel()
         bottom = QLabel("Chat")
 
         # Keep references to the widgets we change later
         self.left = left
-        self.preview = preview       # CHANGED: was self.right
+        self.preview = preview
         self.bottom = bottom
 
         # Connect the signals to methods
@@ -349,7 +450,7 @@ class MainWindow(QWidget):
         self.left.process_requested.connect(self.on_process_requested)
         self.left.file_removed.connect(self.on_file_removed)
         self.left.error_happened.connect(self.bottom.setText)
-        self.preview.new_file_requested.connect(self.on_new_file_requested)   # NEW
+        self.preview.new_file_requested.connect(self.on_new_file_requested)
 
         # Center the text inside the chat label and give it a dashed border
         bottom.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -372,9 +473,9 @@ class MainWindow(QWidget):
         # Apply the main layout to the window
         self.setLayout(main)
 
-        # Set the window title and size
+        # Set the window title and size (CHANGED: taller, so the tick boxes fit)
         self.setWindowTitle("Privacy Shield")
-        self.resize(900, 600)
+        self.resize(900, 700)
 
     # Show only the file area (states 1 and 2)
     def show_input_view(self):
@@ -396,13 +497,19 @@ class MainWindow(QWidget):
 
         self.bottom.setText('File added. Press "Hide private data" to start.')
 
-    def on_process_requested(self, path):
+    # CHANGED: this slot now receives the chosen types too
+    def on_process_requested(self, path, types):
 
-        # TEMPORARY: Topic 4 replaces this with redact_document in a background thread.
-        # For now it only lets you see the new layout.
+        # The labels of the chosen types, in the order of TYPE_OPTIONS
+        chosen = [label for key, label in TYPE_OPTIONS if key in types]
+
+        # TEMPORARY: Topic 4 replaces this with redact_document(path, types=types)
+        # in a background thread. For now it only shows the choice.
         self.show_result_view("Preview\n(the redacted page will appear here)")
 
-        self.bottom.setText("Processing starts here (Topic 4).")
+        self.bottom.setText(
+            "Will hide: " + ", ".join(chosen) + ". Names are not hidden yet."
+        )
 
     def on_file_removed(self):
 
@@ -411,7 +518,7 @@ class MainWindow(QWidget):
 
         self.bottom.setText("Chat")
 
-    # NEW: the user pressed "Process another file"
+    # The user pressed "Process another file"
     def on_new_file_requested(self):
 
         # clear_file() also removes the old page picture from memory,

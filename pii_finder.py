@@ -8,26 +8,45 @@ PATTERNS = {
     "card": r"\b\d(?:[ -]?\d){12,18}\b"
 }
 
-def find_pii(text):
-    results = []      # the list we will return (made fresh on every call)
-    for name, pattern in PATTERNS.items():
-        for m in re.finditer(pattern, text):
+# Check that the chosen types are valid. types=None means "all types".
+def check_types(types):
+
+    if types is None:
+        return
+
+    if len(types) == 0:
+        raise ValueError("Choose at least one type")
+
+    unknown = set(types) - set(PATTERNS)
+
+    if unknown:
+        raise ValueError("Unknown type: " + ", ".join(sorted(unknown)))
+
+
+# find_pii now takes an optional set of types, like {"phone", "email"}
+def find_pii(text, types=None):
+
+    check_types(types)
+
+    results = []  # the list we will return (made fresh on every call)
+
+    for name, pattern in PATTERNS.items():  # one round for each type
+
+        # NEW: skip the types the user did not choose
+        if types is not None and name not in types:
+            continue
+
+        for m in re.finditer(pattern, text):  # one round for each match of that pattern
+
             if name == "card":
+                # A card that fails Luhn is skipped. This removes many false alarms.
                 if not luhn_check(m.group().replace(" ", "").replace("-", "")):
                     continue
 
             # Save the finding. start and end tell us WHERE it is in the text.
             results.append({"type": name, "value": m.group(), "start": m.start(), "end": m.end()})
-    return results
 
-# This block runs only when we run THIS file directly, not when another file imports it.
-if __name__ == "__main__":
-    with open("test_set/doc_01.txt", "r", encoding="utf-8") as f:
-        text = f.read()
-
-    results = find_pii(text)
-    for result in results:
-        print(result)
+    return results  # after both loops, so ALL chosen types are searched
 
 
 
