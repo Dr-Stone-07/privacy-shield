@@ -215,14 +215,31 @@ class DropBox(QFrame):
         self.remove_button.setStyleSheet(LINK_BUTTON)
         self.remove_button.clicked.connect(self.clear_file)
 
+        # CHANGED: the file (left) and the tick boxes (right) are side by side
+
+        # Keep the name and info under the thumbnail from getting too wide
+        self.name_label.setMaximumWidth(220)
+        self.info_label.setMaximumWidth(220)
+
+        # Left column: thumbnail, name, info
+        file_column = QVBoxLayout()
+        file_column.addWidget(self.thumbnail, alignment=Qt.AlignmentFlag.AlignCenter)
+        file_column.addWidget(self.name_label)
+        file_column.addWidget(self.info_label)
+
+        # One row: the left column, a gap, then the tick boxes
+        side_by_side = QHBoxLayout()
+        side_by_side.addStretch(1)
+        side_by_side.addLayout(file_column)
+        side_by_side.addSpacing(40)
+        side_by_side.addWidget(self.ticks, alignment=Qt.AlignmentFlag.AlignVCenter)
+        side_by_side.addStretch(1)
+
+        # The row, then the two buttons under it
         file_layout = QVBoxLayout()
         file_layout.addStretch(1)
-        file_layout.addWidget(self.thumbnail, alignment=Qt.AlignmentFlag.AlignCenter)
-        file_layout.addWidget(self.name_label)
-        file_layout.addWidget(self.info_label)
-        file_layout.addSpacing(8)
-        file_layout.addWidget(self.ticks, alignment=Qt.AlignmentFlag.AlignCenter)   # NEW
-        file_layout.addSpacing(10)
+        file_layout.addLayout(side_by_side)
+        file_layout.addSpacing(16)
         file_layout.addWidget(self.process_button, alignment=Qt.AlignmentFlag.AlignCenter)
         file_layout.addWidget(self.remove_button, alignment=Qt.AlignmentFlag.AlignCenter)
         file_layout.addStretch(1)
@@ -230,7 +247,7 @@ class DropBox(QFrame):
         self.file_view = QWidget()
         self.file_view.setLayout(file_layout)
 
-        # ---------- Show ONE view at a time ----------
+        # Show ONE view at a time
         self.stack = QStackedLayout()
         self.stack.addWidget(self.empty_view)   # index 0
         self.stack.addWidget(self.file_view)    # index 1
