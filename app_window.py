@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QLabel,
     QPushButton,
-    QCheckBox,        # NEW: the tick boxes
+    QCheckBox,        # the tick boxes
     QFileDialog,
     QHBoxLayout,
     QVBoxLayout,
@@ -26,10 +26,10 @@ from PySide6.QtCore import Qt, Signal
 # The file types the app accepts (used for dropping)
 SUPPORTED = (".pdf", ".png", ".jpg", ".jpeg")
 
-# The size of the thumbnail in pixels (CHANGED: smaller, so the tick boxes fit)
+# The size of the thumbnail in pixels (smaller, so the tick boxes fit)
 THUMB_SIZE = 170
 
-# NEW: the types the user can choose.
+# The types the user can choose.
 # (the key that find_pii uses, the text shown to the user)
 TYPE_OPTIONS = [
     ("phone", "Phone numbers"),
@@ -43,12 +43,18 @@ GREEN_BUTTON = (
     "QPushButton { padding: 14px 28px; font-size: 16px; font-weight: bold;"
     " background: #2e8b57; color: white; border: none; border-radius: 8px; }"
     "QPushButton:hover { background: #3aa86b; }"
-    "QPushButton:disabled { background: #444; color: #888; }"   # NEW
+    "QPushButton:disabled { background: #444; color: #888; }"
 )
 
 LINK_BUTTON = (
     "QPushButton { color: gray; border: none; padding: 6px; }"
     "QPushButton:hover { color: white; }"
+)
+
+# NEW: the small < and > buttons of the preview
+NAV_BUTTON = (
+    "QPushButton { padding: 4px 14px; font-size: 16px; font-weight: bold; }"
+    "QPushButton:disabled { color: #555; }"
 )
 
 
@@ -112,7 +118,7 @@ def make_thumbnail(path, size=THUMB_SIZE):
 class DropBox(QFrame):
 
     file_chosen = Signal(str)               # a file was added (it is shown, not processed yet)
-    process_requested = Signal(str, object) # CHANGED: the file path AND the set of chosen types
+    process_requested = Signal(str, object) # the file path AND the set of chosen types
     file_removed = Signal()                 # the user removed the file
     error_happened = Signal(str)            # a message for the user
 
@@ -167,7 +173,7 @@ class DropBox(QFrame):
         self.info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.info_label.setStyleSheet("color: gray;")
 
-        # NEW: what to hide
+        # What to hide
         # "Hide all" ticks or unticks every type below it.
         self.all_box = QCheckBox("Hide all sensitive data")
         self.all_box.setChecked(True)
@@ -217,7 +223,7 @@ class DropBox(QFrame):
         self.remove_button.setStyleSheet(LINK_BUTTON)
         self.remove_button.clicked.connect(self.clear_file)
 
-        # CHANGED: the file (left) and the tick boxes (right) are side by side
+        # The file (left) and the tick boxes (right) are side by side
 
         # Keep the name and info under the thumbnail from getting too wide
         self.name_label.setMaximumWidth(220)
@@ -255,7 +261,7 @@ class DropBox(QFrame):
         self.stack.addWidget(self.file_view)    # index 1
         self.setLayout(self.stack)
 
-    # NEW: the user clicked "Hide all sensitive data"
+    # The user clicked "Hide all sensitive data"
     def on_all_clicked(self, checked):
 
         for box in self.type_boxes.values():
@@ -263,7 +269,7 @@ class DropBox(QFrame):
 
         self.update_choice()
 
-    # NEW: the user clicked one type. "Hide all" is ticked only if every type is ticked.
+    # The user clicked one type. "Hide all" is ticked only if every type is ticked.
     def on_type_clicked(self, checked):
 
         all_ticked = all(box.isChecked() for box in self.type_boxes.values())
@@ -272,12 +278,12 @@ class DropBox(QFrame):
 
         self.update_choice()
 
-    # NEW: the set of chosen types, like {"phone", "email"}
+    # The set of chosen types, like {"phone", "email"}
     def selected_types(self):
 
         return {key for key, box in self.type_boxes.items() if box.isChecked()}
 
-    # NEW: the green button works only if something is ticked
+    # The green button works only if something is ticked
     def update_choice(self):
 
         has_choice = len(self.selected_types()) > 0
@@ -285,7 +291,7 @@ class DropBox(QFrame):
         self.process_button.setEnabled(has_choice)
         self.choice_hint.setVisible(not has_choice)
 
-    # NEW: back to the safe default (everything ticked)
+    # Back to the safe default (everything ticked)
     def reset_ticks(self):
 
         self.all_box.setChecked(True)
@@ -330,7 +336,7 @@ class DropBox(QFrame):
         self.name_label.setText(os.path.basename(path))
         self.info_label.setText(info)
 
-        # NEW: every new file starts with everything ticked
+        # Every new file starts with everything ticked
         self.reset_ticks()
 
         # Switch to the file view
@@ -345,7 +351,7 @@ class DropBox(QFrame):
         # Remove the picture of the original page from memory
         self.thumbnail.clear()
 
-        # NEW: back to the safe default
+        # Back to the safe default
         self.reset_ticks()
 
         # Back to the "select a file" view
@@ -357,7 +363,7 @@ class DropBox(QFrame):
 
         types = self.selected_types()
 
-        # CHANGED: send the chosen types together with the path
+        # Send the chosen types together with the path
         if self.current_path and types:
             self.process_requested.emit(self.current_path, types)
 
@@ -413,8 +419,9 @@ class DropBox(QFrame):
 
 
 # The result area. It is shown only after the data is hidden.
-# In Topics 3 and 5 it also gets the page image, the page buttons, and Save.
-# The result area. It is shown only after the data is hidden.
+# CHANGED: it shows ONE page at a time, with < and > buttons.
+# It only ever receives the paths of REDACTED page pictures.
+# The Save button comes in Topic 5.
 class PreviewPanel(QFrame):
 
     new_file_requested = Signal()     # the user wants to process another file
@@ -425,6 +432,10 @@ class PreviewPanel(QFrame):
         # Name used by the style rule below
         self.setObjectName("preview")
         self.setStyleSheet("QFrame#preview { border: 2px dashed gray; }")
+
+        # NEW: the redacted page pictures, and which one is shown
+        self.pages = []
+        self.page_index = 0
 
         # The page picture at full size. We always scale from this one.
         self.original = None
@@ -440,6 +451,33 @@ class PreviewPanel(QFrame):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setStyleSheet("QScrollArea { border: none; }")
 
+        # NEW: the page buttons: [<]  Page 1 of 2  [>]
+        self.prev_button = QPushButton("<")
+        self.prev_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.prev_button.setStyleSheet(NAV_BUTTON)
+        self.prev_button.clicked.connect(self.go_previous)
+
+        self.next_button = QPushButton(">")
+        self.next_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.next_button.setStyleSheet(NAV_BUTTON)
+        self.next_button.clicked.connect(self.go_next)
+
+        self.page_label = QLabel("Page 1 of 1")
+        self.page_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        nav_layout = QHBoxLayout()
+        nav_layout.setContentsMargins(0, 0, 0, 0)
+        nav_layout.addStretch(1)
+        nav_layout.addWidget(self.prev_button)
+        nav_layout.addWidget(self.page_label)
+        nav_layout.addWidget(self.next_button)
+        nav_layout.addStretch(1)
+
+        # A widget around the row, so we can hide the whole row at once
+        self.nav = QWidget()
+        self.nav.setLayout(nav_layout)
+        self.nav.hide()
+
         # Goes back to the "select a file" step
         self.new_button = QPushButton("Process another file")
         self.new_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -448,22 +486,68 @@ class PreviewPanel(QFrame):
 
         layout = QVBoxLayout()
         layout.addWidget(self.scroll, 1)
+        layout.addWidget(self.nav)                                   # NEW
         layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self.setLayout(layout)
 
-    # Show a page picture (a PNG of a REDACTED page)
-    def show_page(self, path):
+    # NEW: show a list of REDACTED page pictures, starting with page 1
+    def show_pages(self, paths):
 
-        pixmap = QPixmap(path)
+        if not paths:
+            self.clear_page()
+            self.image_label.setText("The result has no pages to show.")
+            return
+
+        self.pages = list(paths)
+        self.page_index = 0
+        self.show_current()
+
+    # NEW: load and show the picture of the current page
+    def show_current(self):
+
+        pixmap = QPixmap(self.pages[self.page_index])
 
         # QPixmap does not raise an error for a missing or broken file
         if pixmap.isNull():
-            self.clear_page()
-            self.image_label.setText("Could not show the result.")
-            return
+            self.original = None
+            self.image_label.clear()
+            self.image_label.setText("Could not show this page.")
 
-        self.original = pixmap
-        self.fit_to_width()
+        else:
+            self.original = pixmap
+            self.fit_to_width()
+
+        self.update_nav()
+
+        # A new page starts at the top
+        self.scroll.verticalScrollBar().setValue(0)
+
+    # NEW: update the page label and the buttons
+    def update_nav(self):
+
+        count = len(self.pages)
+
+        # No buttons for a single page
+        self.nav.setVisible(count > 1)
+
+        self.page_label.setText(f"Page {self.page_index + 1} of {count}")
+
+        self.prev_button.setEnabled(self.page_index > 0)
+        self.next_button.setEnabled(self.page_index < count - 1)
+
+    # NEW: go to the previous page (stops at the first page)
+    def go_previous(self):
+
+        if self.page_index > 0:
+            self.page_index -= 1
+            self.show_current()
+
+    # NEW: go to the next page (stops at the last page)
+    def go_next(self):
+
+        if self.page_index < len(self.pages) - 1:
+            self.page_index += 1
+            self.show_current()
 
     # Scale the full-size picture to the width of the visible area
     def fit_to_width(self):
@@ -477,12 +561,15 @@ class PreviewPanel(QFrame):
             self.original.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
         )
 
-    # Remove the picture and show the default text again
+    # Remove the pictures and show the default text again
     def clear_page(self):
 
+        self.pages = []
+        self.page_index = 0
         self.original = None
         self.image_label.clear()
         self.image_label.setText("Preview")
+        self.nav.hide()
 
     # Show a short message instead of a picture
     def set_text(self, text):
@@ -499,6 +586,7 @@ class PreviewPanel(QFrame):
 
         super().resizeEvent(event)
         self.fit_to_width()
+
 
 class MainWindow(QWidget):
 
@@ -553,7 +641,7 @@ class MainWindow(QWidget):
         self.preview.hide()
         self.left.show()
 
-    # CHANGED: no text parameter. The caller puts the picture or message in the preview first.
+    # Show only the preview. The caller puts the pictures in the preview first.
     def show_result_view(self):
 
         self.left.hide()
@@ -561,13 +649,13 @@ class MainWindow(QWidget):
 
     def on_file_chosen(self, path):
 
-        # CHANGED: a new file has no result yet, so the old picture goes
+        # A new file has no result yet, so the old pictures go
         self.preview.clear_page()
         self.show_input_view()
 
         self.bottom.setText('File added. Press "Hide private data" to start.')
 
-    # CHANGED: now it really runs the pipeline.
+    # Runs the pipeline.
     # TEMPORARY: the window freezes for a moment while it works. Topic 4 moves this to a thread.
     def on_process_requested(self, path, types):
 
@@ -584,18 +672,21 @@ class MainWindow(QWidget):
             self.bottom.setText("The result has no pages to show.")
             return
 
-        # Only page 1 for now. The page buttons come in Topic 5.
-        self.preview.show_page(result["pages"][0])
+        # CHANGED: give ALL redacted pages to the preview (not only page 1)
+        self.preview.show_pages(result["pages"])
         self.show_result_view()
 
+        page_count = len(result["pages"])
+
         self.bottom.setText(
-            f"Done! I hid {len(result['hidden'])} items. "
+            f"Done! I hid {len(result['hidden'])} items on "
+            f"{page_count} page{'s' if page_count != 1 else ''}. "
             "Names are not hidden yet."
         )
 
     def on_file_removed(self):
 
-        # CHANGED: no file means no preview
+        # No file means no preview
         self.preview.clear_page()
         self.show_input_view()
 
