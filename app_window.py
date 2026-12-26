@@ -4,6 +4,7 @@ import io    # keeps the thumbnail in memory (no file is written to the disk)
 
 import pymupdf
 from PIL import Image, ImageOps
+from document_pipeline import redact_document
 
 from PySide6.QtWidgets import (
     QApplication,
@@ -15,7 +16,8 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QVBoxLayout,
-    QStackedLayout    # shows ONE of several widgets at a time
+    QStackedLayout,  # shows ONE of several widgets at a time
+    QScrollArea
 )
 
 from PySide6.QtGui import QPixmap    # an image that a QLabel can show
@@ -412,6 +414,7 @@ class DropBox(QFrame):
 
 # The result area. It is shown only after the data is hidden.
 # In Topics 3 and 5 it also gets the page image, the page buttons, and Save.
+# The result area. It is shown only after the data is hidden.
 class PreviewPanel(QFrame):
 
     new_file_requested = Signal()     # the user wants to process another file
@@ -423,9 +426,19 @@ class PreviewPanel(QFrame):
         self.setObjectName("preview")
         self.setStyleSheet("QFrame#preview { border: 2px dashed gray; }")
 
-        # The redacted page will be shown here. For now it shows text.
+        # The page picture at full size. We always scale from this one.
+        self.original = None
+
+        # The label that shows the picture (or a short message)
         self.image_label = QLabel("Preview")
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        # The scroll area holds the label, so a tall page can be scrolled
+        self.scroll = QScrollArea()
+        self.scroll.setWidget(self.image_label)
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll.setStyleSheet("QScrollArea { border: none; }")
 
         # Goes back to the "select a file" step
         self.new_button = QPushButton("Process another file")
@@ -434,18 +447,58 @@ class PreviewPanel(QFrame):
         self.new_button.clicked.connect(self.request_new_file)
 
         layout = QVBoxLayout()
-        layout.addWidget(self.image_label, 1)
+        layout.addWidget(self.scroll, 1)
         layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self.setLayout(layout)
 
+    # Show a page picture (a PNG of a REDACTED page)
+    def show_page(self, path):
+
+        pixmap = QPixmap(path)
+
+        # QPixmap does not raise an error for a missing or broken file
+        if pixmap.isNull():
+            self.clear_page()
+            self.image_label.setText("Could not show the result.")
+            return
+
+        self.original = pixmap
+        self.fit_to_width()
+
+    # Scale the full-size picture to the width of the visible area
+    def fit_to_width(self):
+
+        if self.original is None:
+            return
+
+        width = max(self.scroll.viewport().width() - 20, 100)
+
+        self.image_label.setPixmap(
+            self.original.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
+        )
+
+    # Remove the picture and show the default text again
+    def clear_page(self):
+
+        self.original = None
+        self.image_label.clear()
+        self.image_label.setText("Preview")
+
+    # Show a short message instead of a picture
     def set_text(self, text):
 
+        self.original = None
         self.image_label.setText(text)
 
     def request_new_file(self):
 
         self.new_file_requested.emit()
 
+    # Qt calls this every time the panel changes size
+    def resizeEvent(self, event):
+
+        super().resizeEvent(event)
+        self.fit_to_width()
 
 class MainWindow(QWidget):
 
@@ -490,7 +543,7 @@ class MainWindow(QWidget):
         # Apply the main layout to the window
         self.setLayout(main)
 
-        # Set the window title and size (CHANGED: taller, so the tick boxes fit)
+        # Set the window title and size
         self.setWindowTitle("Privacy Shield")
         self.resize(900, 700)
 
@@ -500,37 +553,50 @@ class MainWindow(QWidget):
         self.preview.hide()
         self.left.show()
 
-    # Show only the preview (state 3). A hidden widget takes no space.
-    def show_result_view(self, text):
+    # CHANGED: no text parameter. The caller puts the picture or message in the preview first.
+    def show_result_view(self):
 
         self.left.hide()
-        self.preview.set_text(text)
         self.preview.show()
 
     def on_file_chosen(self, path):
 
-        # A new file has no result yet, so only the file area is shown
+        # CHANGED: a new file has no result yet, so the old picture goes
+        self.preview.clear_page()
         self.show_input_view()
 
         self.bottom.setText('File added. Press "Hide private data" to start.')
 
-    # CHANGED: this slot now receives the chosen types too
+    # CHANGED: now it really runs the pipeline.
+    # TEMPORARY: the window freezes for a moment while it works. Topic 4 moves this to a thread.
     def on_process_requested(self, path, types):
 
-        # The labels of the chosen types, in the order of TYPE_OPTIONS
-        chosen = [label for key, label in TYPE_OPTIONS if key in types]
+        try:
+            result = redact_document(path, types=types)
 
-        # TEMPORARY: Topic 4 replaces this with redact_document(path, types=types)
-        # in a background thread. For now it only shows the choice.
-        self.show_result_view("Preview\n(the redacted page will appear here)")
+        except Exception as error:
+            # The window must never crash. Show only the error TYPE:
+            # an error message can contain the file name or a private value.
+            self.bottom.setText(f"Could not process this file ({type(error).__name__}).")
+            return
+
+        if not result["pages"]:
+            self.bottom.setText("The result has no pages to show.")
+            return
+
+        # Only page 1 for now. The page buttons come in Topic 5.
+        self.preview.show_page(result["pages"][0])
+        self.show_result_view()
 
         self.bottom.setText(
-            "Will hide: " + ", ".join(chosen) + ". Names are not hidden yet."
+            f"Done! I hid {len(result['hidden'])} items. "
+            "Names are not hidden yet."
         )
 
     def on_file_removed(self):
 
-        # No file means no preview
+        # CHANGED: no file means no preview
+        self.preview.clear_page()
         self.show_input_view()
 
         self.bottom.setText("Chat")
@@ -543,6 +609,7 @@ class MainWindow(QWidget):
         self.left.clear_file()
 
 
+# The start block. Without it, Python defines everything and then stops,
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = MainWindow()
