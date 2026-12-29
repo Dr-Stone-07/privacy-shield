@@ -4,14 +4,26 @@ from pii_finder import find_pii
 from PIL import Image, ImageDraw
 
 
-# Create OCR engine
-engine = RapidOCR()
+# The OCR engine is created the first time it is needed, not when this file is imported.
+# Loading the models takes a few seconds, and we do not want to delay the window.
+engine = None
+
+def get_engine():
+
+    # global means, change the engine variable at the top of the file,
+    # not a new variable inside this function
+    global engine
+
+    if engine is None:
+        engine = RapidOCR()
+
+    return engine
 
 
 # 1. Extract words and their bounding boxes
 def ocr_words(image_path):
 
-    result = engine(image_path, return_word_box=True)
+    result = get_engine()(image_path, return_word_box=True)
 
     words = []
 

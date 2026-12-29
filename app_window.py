@@ -17,11 +17,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QStackedLayout,  # shows ONE of several widgets at a time
-    QScrollArea
+    QScrollArea,
+    QProgressBar     # The busy bar
 )
 
 from PySide6.QtGui import QPixmap    # an image that a QLabel can show
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QThread    # The QThread
 
 # The file types the app accepts (used for dropping)
 SUPPORTED = (".pdf", ".png", ".jpg", ".jpeg")
@@ -51,10 +52,16 @@ LINK_BUTTON = (
     "QPushButton:hover { color: white; }"
 )
 
-# NEW: the small < and > buttons of the preview
+# The small < and > buttons of the preview
 NAV_BUTTON = (
     "QPushButton { padding: 4px 14px; font-size: 16px; font-weight: bold; }"
     "QPushButton:disabled { color: #555; }"
+)
+
+# The look of the busy bar
+PROGRESS_BAR = (
+    "QProgressBar { border: none; background: #333; border-radius: 5px; }"
+    "QProgressBar::chunk { background: #2e8b57; border-radius: 5px; }"
 )
 
 
@@ -301,6 +308,15 @@ class DropBox(QFrame):
 
         self.update_choice()
 
+    # NEW: while a file is processed, the user must not change anything
+    def set_busy(self, busy):
+
+        # Greys out and blocks the thumbnail, the tick boxes, and the buttons
+        self.file_view.setEnabled(not busy)
+
+        # No new files while we work
+        self.setAcceptDrops(not busy)
+
     def choose_file(self):
 
         # Open the Windows file window. It returns (path, selected filter).
@@ -419,7 +435,7 @@ class DropBox(QFrame):
 
 
 # The result area. It is shown only after the data is hidden.
-# CHANGED: it shows ONE page at a time, with < and > buttons.
+# It shows ONE page at a time, with < and > buttons.
 # It only ever receives the paths of REDACTED page pictures.
 # The Save button comes in Topic 5.
 class PreviewPanel(QFrame):
@@ -433,7 +449,7 @@ class PreviewPanel(QFrame):
         self.setObjectName("preview")
         self.setStyleSheet("QFrame#preview { border: 2px dashed gray; }")
 
-        # NEW: the redacted page pictures, and which one is shown
+        # The redacted page pictures, and which one is shown
         self.pages = []
         self.page_index = 0
 
@@ -451,7 +467,7 @@ class PreviewPanel(QFrame):
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setStyleSheet("QScrollArea { border: none; }")
 
-        # NEW: the page buttons: [<]  Page 1 of 2  [>]
+        # The page buttons: [<]  Page 1 of 2  [>]
         self.prev_button = QPushButton("<")
         self.prev_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.prev_button.setStyleSheet(NAV_BUTTON)
@@ -486,11 +502,11 @@ class PreviewPanel(QFrame):
 
         layout = QVBoxLayout()
         layout.addWidget(self.scroll, 1)
-        layout.addWidget(self.nav)                                   # NEW
+        layout.addWidget(self.nav)
         layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self.setLayout(layout)
 
-    # NEW: show a list of REDACTED page pictures, starting with page 1
+    # Show a list of REDACTED page pictures, starting with page 1
     def show_pages(self, paths):
 
         if not paths:
@@ -502,7 +518,7 @@ class PreviewPanel(QFrame):
         self.page_index = 0
         self.show_current()
 
-    # NEW: load and show the picture of the current page
+    # Load and show the picture of the current page
     def show_current(self):
 
         pixmap = QPixmap(self.pages[self.page_index])
@@ -522,7 +538,7 @@ class PreviewPanel(QFrame):
         # A new page starts at the top
         self.scroll.verticalScrollBar().setValue(0)
 
-    # NEW: update the page label and the buttons
+    # Update the page label and the buttons
     def update_nav(self):
 
         count = len(self.pages)
@@ -535,14 +551,14 @@ class PreviewPanel(QFrame):
         self.prev_button.setEnabled(self.page_index > 0)
         self.next_button.setEnabled(self.page_index < count - 1)
 
-    # NEW: go to the previous page (stops at the first page)
+    # Go to the previous page (stops at the first page)
     def go_previous(self):
 
         if self.page_index > 0:
             self.page_index -= 1
             self.show_current()
 
-    # NEW: go to the next page (stops at the last page)
+    # Go to the next page (stops at the last page)
     def go_next(self):
 
         if self.page_index < len(self.pages) - 1:
@@ -588,10 +604,41 @@ class PreviewPanel(QFrame):
         self.fit_to_width()
 
 
+# The worker. It runs the slow job in its own thread.
+# IMPORTANT: run() must never touch a widget or a QPixmap. It only sends signals.
+class ProcessWorker(QThread):
+
+    result_ready = Signal(object)    # the finished result (a dictionary)
+    failed = Signal(str)             # only the error TYPE, never the message
+
+    def __init__(self, path, types, parent=None):
+        super().__init__(parent)
+
+        self.path = path
+        self.types = types
+
+    # Qt runs this in the new thread, after start() is called
+    def run(self):
+
+        try:
+            result = redact_document(self.path, types=self.types)
+
+        except Exception as error:
+            # An error message can contain a file name or a private value,
+            # so we send only the name of the error type.
+            self.failed.emit(type(error).__name__)
+            return
+
+        self.result_ready.emit(result)
+
+
 class MainWindow(QWidget):
 
     def __init__(self):
         super().__init__()
+
+        # The worker that is running now (None = nothing is running)
+        self.worker = None
 
         # Create the three areas
         left = DropBox()
@@ -602,6 +649,15 @@ class MainWindow(QWidget):
         self.left = left
         self.preview = preview
         self.bottom = bottom
+
+        # The busy bar. Range 0 to 0 means "busy": it moves, but shows no percent.
+        # The pipeline does not report its progress, and a made-up percent would be a lie.
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(10)
+        self.progress.setStyleSheet(PROGRESS_BAR)
+        self.progress.hide()
 
         # Connect the signals to methods
         self.left.file_chosen.connect(self.on_file_chosen)
@@ -623,9 +679,10 @@ class MainWindow(QWidget):
         top_row.addWidget(left, 1)
         top_row.addWidget(preview, 1)
 
-        # Arrange the top row and bottom label in a column
+        # Arrange the top row, the busy bar, and the bottom label in a column
         main = QVBoxLayout()
         main.addLayout(top_row, 3)
+        main.addWidget(self.progress)      # NEW
         main.addWidget(bottom, 1)
 
         # Apply the main layout to the window
@@ -655,24 +712,48 @@ class MainWindow(QWidget):
 
         self.bottom.setText('File added. Press "Hide private data" to start.')
 
-    # Runs the pipeline.
-    # TEMPORARY: the window freezes for a moment while it works. Topic 4 moves this to a thread.
+    # CHANGED: the job now runs in a worker thread, so the window never freezes
     def on_process_requested(self, path, types):
 
-        try:
-            result = redact_document(path, types=types)
-
-        except Exception as error:
-            # The window must never crash. Show only the error TYPE:
-            # an error message can contain the file name or a private value.
-            self.bottom.setText(f"Could not process this file ({type(error).__name__}).")
+        # Never start a second job while one is running
+        if self.worker is not None:
             return
+
+        # Block the file area and show the busy bar
+        self.left.set_busy(True)
+        self.progress.show()
+
+        self.bottom.setText(
+            "Working... the first file takes longer, because the models load. Please wait."
+        )
+
+        # Make the worker and connect its signals (they arrive in THIS thread)
+        worker = ProcessWorker(path, types, self)
+        worker.result_ready.connect(self.on_result_ready)
+        worker.failed.connect(self.on_failed)
+        worker.finished.connect(self.on_worker_finished)
+
+        # Keep a reference, so Python cannot delete the thread while it runs
+        self.worker = worker
+
+        worker.start()
+
+    # The job is over (it worked or it failed): the window can be used again
+    def finish_processing(self):
+
+        self.progress.hide()
+        self.left.set_busy(False)
+
+    # The worker sent a result
+    def on_result_ready(self, result):
+
+        self.finish_processing()
 
         if not result["pages"]:
             self.bottom.setText("The result has no pages to show.")
             return
 
-        # CHANGED: give ALL redacted pages to the preview (not only page 1)
+        # Give ALL redacted pages to the preview
         self.preview.show_pages(result["pages"])
         self.show_result_view()
 
@@ -683,6 +764,20 @@ class MainWindow(QWidget):
             f"{page_count} page{'s' if page_count != 1 else ''}. "
             "Names are not hidden yet."
         )
+
+    # The worker sent an error. We show only the error TYPE.
+    def on_failed(self, error_name):
+
+        self.finish_processing()
+
+        self.bottom.setText(f"Could not process this file ({error_name}).")
+
+    # The thread has really ended, so it can be deleted
+    def on_worker_finished(self):
+
+        if self.worker is not None:
+            self.worker.deleteLater()
+            self.worker = None
 
     def on_file_removed(self):
 
@@ -699,8 +794,18 @@ class MainWindow(QWidget):
         # and it sends file_removed, which shows the file area again
         self.left.clear_file()
 
+    # If the user closes the window while we work, wait for the thread to end.
+    # Closing with a running thread would crash with "Destroyed while thread is still running".
+    def closeEvent(self, event):
+
+        if self.worker is not None and self.worker.isRunning():
+            self.worker.wait()
+
+        event.accept()
+
 
 # The start block. Without it, Python defines everything and then stops,
+# so no window opens and no error is shown.
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     window = MainWindow()
