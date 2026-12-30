@@ -17,12 +17,12 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QStackedLayout,  # shows ONE of several widgets at a time
-    QScrollArea,
-    QProgressBar     # The busy bar
+    QProgressBar,    # the busy bar
+    QSizePolicy      # the preview does not scroll any more
 )
 
-from PySide6.QtGui import QPixmap    # an image that a QLabel can show
-from PySide6.QtCore import Qt, Signal, QThread    # The QThread
+from PySide6.QtGui import QPixmap, QPainter, QColor    # QPainter and QColor draw the page edge
+from PySide6.QtCore import Qt, Signal, QThread, QSize
 
 # The file types the app accepts (used for dropping)
 SUPPORTED = (".pdf", ".png", ".jpg", ".jpeg")
@@ -308,7 +308,7 @@ class DropBox(QFrame):
 
         self.update_choice()
 
-    # NEW: while a file is processed, the user must not change anything
+    # While a file is processed, the user must not change anything
     def set_busy(self, busy):
 
         # Greys out and blocks the thumbnail, the tick boxes, and the buttons
@@ -434,8 +434,94 @@ class DropBox(QFrame):
             event.ignore()
 
 
-# The result area. It is shown only after the data is hidden.
-# It shows ONE page at a time, with < and > buttons.
+# The page view. It draws ONE page like a PDF viewer:
+# the whole page is visible at once, centered on a dark backdrop,
+# with a thin edge and a small shadow.
+class PageView(QLabel):
+
+    MARGIN = 18    # empty space between the page and the edge of the view
+    SHADOW = 4     # size of the shadow in pixels
+
+    def __init__(self):
+        super().__init__("Preview")
+
+        # The page picture at full size. We always scale from this one.
+        self.original = None
+
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        # The dark backdrop, like the area around a page in a PDF viewer
+        self.setStyleSheet("background: #3a3a3a; color: #bbbbbb;")
+
+        # The view takes the space the layout gives it. A big picture must not
+        # force the window to stay big, so the size of the picture is ignored.
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.setMinimumSize(100, 100)
+
+    # Show a page picture (a PNG of a REDACTED page)
+    def set_page(self, pixmap):
+
+        self.original = pixmap
+        self.fit()
+
+    # Show a short message instead of a page
+    def show_message(self, text):
+
+        self.original = None
+        self.clear()
+        self.setText(text)
+
+    # Fit the whole page into the view: width AND height
+    def fit(self):
+
+        if self.original is None:
+            return
+
+        # The space we can use for the page
+        available = QSize(
+            max(self.width() - 2 * self.MARGIN, 50),
+            max(self.height() - 2 * self.MARGIN, 50)
+        )
+
+        # The biggest size with the same proportions that fits into that space
+        target = self.original.size().scaled(
+            available,
+            Qt.AspectRatioMode.KeepAspectRatio
+        )
+
+        # Never make a page bigger than it really is: it would look blurry
+        if target.width() > self.original.width():
+            target = self.original.size()
+
+        page = self.original.scaled(
+            target,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation
+        )
+
+        # Draw the page on a slightly bigger transparent sheet: shadow, page, thin edge
+        s = self.SHADOW
+
+        sheet = QPixmap(page.width() + s, page.height() + s)
+        sheet.fill(Qt.GlobalColor.transparent)
+
+        painter = QPainter(sheet)
+        painter.fillRect(s, s, page.width(), page.height(), QColor(0, 0, 0, 110))
+        painter.drawPixmap(0, 0, page)
+        painter.setPen(QColor("#777777"))
+        painter.drawRect(0, 0, page.width() - 1, page.height() - 1)
+        painter.end()
+
+        self.setPixmap(sheet)
+
+    # Qt calls this every time the view changes size
+    def resizeEvent(self, event):
+
+        super().resizeEvent(event)
+        self.fit()
+
+
+# The result area. It shows ONE page at a time, with < and > buttons.
 # It only ever receives the paths of REDACTED page pictures.
 # The Save button comes in Topic 5.
 class PreviewPanel(QFrame):
@@ -453,19 +539,8 @@ class PreviewPanel(QFrame):
         self.pages = []
         self.page_index = 0
 
-        # The page picture at full size. We always scale from this one.
-        self.original = None
-
-        # The label that shows the picture (or a short message)
-        self.image_label = QLabel("Preview")
-        self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        # The scroll area holds the label, so a tall page can be scrolled
-        self.scroll = QScrollArea()
-        self.scroll.setWidget(self.image_label)
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.scroll.setStyleSheet("QScrollArea { border: none; }")
+        # The page view draws the page
+        self.view = PageView()
 
         # The page buttons: [<]  Page 1 of 2  [>]
         self.prev_button = QPushButton("<")
@@ -501,7 +576,7 @@ class PreviewPanel(QFrame):
         self.new_button.clicked.connect(self.request_new_file)
 
         layout = QVBoxLayout()
-        layout.addWidget(self.scroll, 1)
+        layout.addWidget(self.view, 1)
         layout.addWidget(self.nav)
         layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self.setLayout(layout)
@@ -511,7 +586,7 @@ class PreviewPanel(QFrame):
 
         if not paths:
             self.clear_page()
-            self.image_label.setText("The result has no pages to show.")
+            self.view.show_message("The result has no pages to show.")
             return
 
         self.pages = list(paths)
@@ -525,18 +600,12 @@ class PreviewPanel(QFrame):
 
         # QPixmap does not raise an error for a missing or broken file
         if pixmap.isNull():
-            self.original = None
-            self.image_label.clear()
-            self.image_label.setText("Could not show this page.")
+            self.view.show_message("Could not show this page.")
 
         else:
-            self.original = pixmap
-            self.fit_to_width()
+            self.view.set_page(pixmap)
 
         self.update_nav()
-
-        # A new page starts at the top
-        self.scroll.verticalScrollBar().setValue(0)
 
     # Update the page label and the buttons
     def update_nav(self):
@@ -565,43 +634,52 @@ class PreviewPanel(QFrame):
             self.page_index += 1
             self.show_current()
 
-    # Scale the full-size picture to the width of the visible area
-    def fit_to_width(self):
-
-        if self.original is None:
-            return
-
-        width = max(self.scroll.viewport().width() - 20, 100)
-
-        self.image_label.setPixmap(
-            self.original.scaledToWidth(width, Qt.TransformationMode.SmoothTransformation)
-        )
-
     # Remove the pictures and show the default text again
     def clear_page(self):
 
         self.pages = []
         self.page_index = 0
-        self.original = None
-        self.image_label.clear()
-        self.image_label.setText("Preview")
+        self.view.show_message("Preview")
         self.nav.hide()
 
     # Show a short message instead of a picture
     def set_text(self, text):
 
-        self.original = None
-        self.image_label.setText(text)
+        self.view.show_message(text)
 
     def request_new_file(self):
 
         self.new_file_requested.emit()
 
-    # Qt calls this every time the panel changes size
-    def resizeEvent(self, event):
 
-        super().resizeEvent(event)
-        self.fit_to_width()
+# NEW: the chat area. It sits next to the preview.
+# For now it only shows messages. Topic 5 adds the history, the text box, and Send.
+class ChatPanel(QFrame):
+
+    def __init__(self):
+        super().__init__()
+
+        # Name used by the style rule below
+        self.setObjectName("chat")
+        self.setStyleSheet("QFrame#chat { border: 2px dashed gray; }")
+
+        self.message = QLabel("Chat")
+        self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.message.setWordWrap(True)
+
+        layout = QVBoxLayout()
+        layout.addWidget(self.message)
+        self.setLayout(layout)
+
+    # Show a message in the chat
+    def set_message(self, text):
+
+        self.message.setText(text)
+
+    # Back to the empty chat (a new file starts a new chat)
+    def reset(self):
+
+        self.message.setText("Chat")
 
 
 # The worker. It runs the slow job in its own thread.
@@ -640,15 +718,18 @@ class MainWindow(QWidget):
         # The worker that is running now (None = nothing is running)
         self.worker = None
 
-        # Create the three areas
+        # CHANGED: the areas. The old "bottom" label is now a message bar (status)
+        # for the file page, and a ChatPanel for the result page.
         left = DropBox()
         preview = PreviewPanel()
-        bottom = QLabel("Chat")
+        chat = ChatPanel()
+        status = QLabel("Add a PDF or image to start.")
 
         # Keep references to the widgets we change later
         self.left = left
         self.preview = preview
-        self.bottom = bottom
+        self.chat = chat
+        self.status = status
 
         # The busy bar. Range 0 to 0 means "busy": it moves, but shows no percent.
         # The pipeline does not report its progress, and a made-up percent would be a lie.
@@ -663,56 +744,80 @@ class MainWindow(QWidget):
         self.left.file_chosen.connect(self.on_file_chosen)
         self.left.process_requested.connect(self.on_process_requested)
         self.left.file_removed.connect(self.on_file_removed)
-        self.left.error_happened.connect(self.bottom.setText)
+        self.left.error_happened.connect(self.say)      # CHANGED: was bottom.setText
         self.preview.new_file_requested.connect(self.on_new_file_requested)
 
-        # Center the text inside the chat label and give it a dashed border
-        bottom.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        bottom.setStyleSheet("border: 2px dashed gray;")
+        # The message bar: centered text with a dashed border
+        status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        status.setWordWrap(True)
+        status.setStyleSheet("border: 2px dashed gray;")
 
-        # The preview is hidden until there is a result to show
-        preview.hide()
+        # NEW: FILE PAGE = the file box, and the message bar under it
+        file_page_layout = QVBoxLayout()
+        file_page_layout.setContentsMargins(0, 0, 0, 0)
+        file_page_layout.addWidget(left, 4)
+        file_page_layout.addWidget(status, 1)
 
-        # Arrange the file area and the preview in a row.
-        # Only one of them is visible at a time, so it fills the whole row.
-        top_row = QHBoxLayout()
-        top_row.addWidget(left, 1)
-        top_row.addWidget(preview, 1)
+        file_page = QWidget()
+        file_page.setLayout(file_page_layout)
 
-        # Arrange the top row, the busy bar, and the bottom label in a column
+        # NEW: RESULT PAGE = the preview (left) and the chat (right), side by side
+        result_page_layout = QHBoxLayout()
+        result_page_layout.setContentsMargins(0, 0, 0, 0)
+        result_page_layout.addWidget(preview, 3)
+        result_page_layout.addWidget(chat, 2)
+
+        result_page = QWidget()
+        result_page.setLayout(result_page_layout)
+
+        # NEW: show ONE page at a time
+        self.views = QStackedLayout()
+        self.views.addWidget(file_page)      # index 0
+        self.views.addWidget(result_page)    # index 1
+
+        # The pages, and the busy bar under them
         main = QVBoxLayout()
-        main.addLayout(top_row, 3)
-        main.addWidget(self.progress)      # NEW
-        main.addWidget(bottom, 1)
+        main.addLayout(self.views, 1)
+        main.addWidget(self.progress)
 
         # Apply the main layout to the window
         self.setLayout(main)
 
-        # Set the window title and size
+        # Set the window title and size (CHANGED: a little wider)
         self.setWindowTitle("Privacy Shield")
-        self.resize(900, 700)
+        self.resize(1000, 700)
 
-    # Show only the file area (states 1 and 2)
+    # NEW: show a message where the user is looking now:
+    # the chat on the result page, or the message bar on the file page
+    def say(self, text):
+
+        if self.views.currentIndex() == 1:
+            self.chat.set_message(text)
+
+        else:
+            self.status.setText(text)
+
+    # CHANGED: show only the file page (states 1 and 2)
     def show_input_view(self):
 
-        self.preview.hide()
-        self.left.show()
+        self.views.setCurrentIndex(0)
 
-    # Show only the preview. The caller puts the pictures in the preview first.
+    # CHANGED: show only the result page: the preview and the chat.
+    # The caller puts the pictures in the preview first.
     def show_result_view(self):
 
-        self.left.hide()
-        self.preview.show()
+        self.views.setCurrentIndex(1)
 
     def on_file_chosen(self, path):
 
-        # A new file has no result yet, so the old pictures go
+        # A new file has no result yet, so the old pictures and the old chat go
         self.preview.clear_page()
+        self.chat.reset()
         self.show_input_view()
 
-        self.bottom.setText('File added. Press "Hide private data" to start.')
+        self.say('File added. Press "Hide private data" to start.')
 
-    # CHANGED: the job now runs in a worker thread, so the window never freezes
+    # The job runs in a worker thread, so the window never freezes
     def on_process_requested(self, path, types):
 
         # Never start a second job while one is running
@@ -723,7 +828,7 @@ class MainWindow(QWidget):
         self.left.set_busy(True)
         self.progress.show()
 
-        self.bottom.setText(
+        self.say(
             "Working... the first file takes longer, because the models load. Please wait."
         )
 
@@ -750,7 +855,7 @@ class MainWindow(QWidget):
         self.finish_processing()
 
         if not result["pages"]:
-            self.bottom.setText("The result has no pages to show.")
+            self.say("The result has no pages to show.")
             return
 
         # Give ALL redacted pages to the preview
@@ -759,7 +864,8 @@ class MainWindow(QWidget):
 
         page_count = len(result["pages"])
 
-        self.bottom.setText(
+        # CHANGED: the view is already the result page, so this message goes to the chat
+        self.say(
             f"Done! I hid {len(result['hidden'])} items on "
             f"{page_count} page{'s' if page_count != 1 else ''}. "
             "Names are not hidden yet."
@@ -770,7 +876,7 @@ class MainWindow(QWidget):
 
         self.finish_processing()
 
-        self.bottom.setText(f"Could not process this file ({error_name}).")
+        self.say(f"Could not process this file ({error_name}).")
 
     # The thread has really ended, so it can be deleted
     def on_worker_finished(self):
@@ -781,17 +887,18 @@ class MainWindow(QWidget):
 
     def on_file_removed(self):
 
-        # No file means no preview
+        # No file means no preview and no chat
         self.preview.clear_page()
+        self.chat.reset()
         self.show_input_view()
 
-        self.bottom.setText("Chat")
+        self.say("Add a PDF or image to start.")
 
     # The user pressed "Process another file"
     def on_new_file_requested(self):
 
         # clear_file() also removes the old page picture from memory,
-        # and it sends file_removed, which shows the file area again
+        # and it sends file_removed, which shows the file page again
         self.left.clear_file()
 
     # If the user closes the window while we work, wait for the thread to end.
