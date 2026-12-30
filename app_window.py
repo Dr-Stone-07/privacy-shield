@@ -1,8 +1,8 @@
 import sys     # used when starting and closing the application
 import os      # provides functions for working with file paths
 import io      # keeps the thumbnail in memory (no file is written to the disk)
-import html    # NEW: makes typed text safe to show in the chat
-import shutil  # NEW: copies the redacted file when the user saves
+import html    # makes typed text safe to show in the chat
+import shutil  # copies the redacted file when the user saves
 
 import pymupdf
 from PIL import Image, ImageOps
@@ -21,8 +21,8 @@ from PySide6.QtWidgets import (
     QStackedLayout,  # shows ONE of several widgets at a time
     QProgressBar,    # the busy bar
     QSizePolicy,     # the preview does not scroll any more
-    QTextBrowser,    # NEW: the chat history
-    QLineEdit        # NEW: the chat text box
+    QTextBrowser,    # the chat history
+    QLineEdit        # the chat text box
 )
 
 from PySide6.QtGui import QPixmap, QPainter, QColor    # QPainter and QColor draw the page edge
@@ -51,7 +51,7 @@ GREEN_BUTTON = (
     "QPushButton:disabled { background: #444; color: #888; }"
 )
 
-# NEW: a smaller green button (Save and Send)
+# A smaller green button (Save and Send)
 SMALL_GREEN_BUTTON = (
     "QPushButton { padding: 8px 22px; font-size: 14px; font-weight: bold;"
     " background: #2e8b57; color: white; border: none; border-radius: 6px; }"
@@ -448,11 +448,10 @@ class DropBox(QFrame):
 
 # The page view. It draws ONE page like a PDF viewer:
 # the whole page is visible at once, centered on a dark backdrop,
-# with a thin edge and a small shadow.
+# with a thin edge. (CHANGED: the shadow is gone.)
 class PageView(QLabel):
 
     MARGIN = 18    # empty space between the page and the edge of the view
-    SHADOW = 4     # size of the shadow in pixels
 
     def __init__(self):
         super().__init__("Preview")
@@ -511,14 +510,11 @@ class PageView(QLabel):
             Qt.TransformationMode.SmoothTransformation
         )
 
-        # Draw the page on a slightly bigger transparent sheet: shadow, page, thin edge
-        s = self.SHADOW
-
-        sheet = QPixmap(page.width() + s, page.height() + s)
-        sheet.fill(Qt.GlobalColor.transparent)
+        # CHANGED: draw the page on a new picture with a thin grey edge (no shadow).
+        # The edge separates the white page from the dark backdrop.
+        sheet = QPixmap(page.size())
 
         painter = QPainter(sheet)
-        painter.fillRect(s, s, page.width(), page.height(), QColor(0, 0, 0, 110))
         painter.drawPixmap(0, 0, page)
         painter.setPen(QColor("#777777"))
         painter.drawRect(0, 0, page.width() - 1, page.height() - 1)
@@ -538,7 +534,7 @@ class PageView(QLabel):
 class PreviewPanel(QFrame):
 
     new_file_requested = Signal()     # the user wants to process another file
-    save_requested = Signal()         # NEW: the user wants to save the redacted file
+    save_requested = Signal()         # the user wants to save the redacted file
 
     def __init__(self):
         super().__init__()
@@ -581,7 +577,7 @@ class PreviewPanel(QFrame):
         self.nav.setLayout(nav_layout)
         self.nav.hide()
 
-        # NEW: saves a copy of the redacted file
+        # Saves a copy of the redacted file
         self.save_button = QPushButton("Save redacted file")
         self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_button.setStyleSheet(SMALL_GREEN_BUTTON)
@@ -596,7 +592,7 @@ class PreviewPanel(QFrame):
         layout = QVBoxLayout()
         layout.addWidget(self.view, 1)
         layout.addWidget(self.nav)
-        layout.addWidget(self.save_button, alignment=Qt.AlignmentFlag.AlignCenter)   # NEW
+        layout.addWidget(self.save_button, alignment=Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self.setLayout(layout)
 
@@ -670,13 +666,12 @@ class PreviewPanel(QFrame):
 
         self.new_file_requested.emit()
 
-    # NEW
     def request_save(self):
 
         self.save_requested.emit()
 
 
-# NEW: the chat area. It sits next to the preview.
+# The chat area. It sits next to the preview.
 # For now it shows what the user types, and says clearly that no command works yet.
 # Week 6 adds the commands (hide this text, hide all emails, list, undo).
 # The messages stay in memory only. They are never written to a file or a log,
@@ -687,6 +682,8 @@ class ChatPanel(QFrame):
 
     USER_COLOR = "#6cb6ff"
     BOT_COLOR = "#7ee0a1"
+
+    SEND_WIDTH = 180               # NEW: the width of the Send button in pixels
 
     def __init__(self):
         super().__init__()
@@ -702,24 +699,34 @@ class ChatPanel(QFrame):
         self.history.setPlaceholderText("The conversation will appear here.")
         self.history.setStyleSheet("QTextBrowser { border: none; }")
 
-        # The text box. Enter sends the message.
+        # CHANGED: the text box is taller, with bigger text. Enter sends the message.
+        # The border turns green when the box is active (this replaces the yellow
+        # line that Windows draws).
         self.input = QLineEdit()
         self.input.setPlaceholderText("Type here...")
         self.input.setMaxLength(500)
+        self.input.setMinimumHeight(48)
+        self.input.setStyleSheet(
+            "QLineEdit { padding: 8px 12px; font-size: 15px; background: #2a2a2a;"
+            " border: 1px solid #555; border-radius: 6px; }"
+            "QLineEdit:focus { border: 1px solid #2e8b57; }"
+        )
         self.input.returnPressed.connect(self.send)
 
+        # CHANGED: the Send button is wider, and it is under the text box
         self.send_button = QPushButton("Send")
         self.send_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.send_button.setStyleSheet(SMALL_GREEN_BUTTON)
+        self.send_button.setMinimumWidth(self.SEND_WIDTH)
+        self.send_button.setMinimumHeight(38)
         self.send_button.clicked.connect(self.send)
 
-        row = QHBoxLayout()
-        row.addWidget(self.input, 1)
-        row.addWidget(self.send_button)
-
+        # CHANGED: a column: history, then the text box, then the Send button under it
         layout = QVBoxLayout()
+        layout.setSpacing(10)
         layout.addWidget(self.history, 1)
-        layout.addLayout(row)
+        layout.addWidget(self.input)
+        layout.addWidget(self.send_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self.setLayout(layout)
 
     # The user pressed Enter or the Send button
@@ -805,7 +812,7 @@ class MainWindow(QWidget):
         # The worker that is running now (None = nothing is running)
         self.worker = None
 
-        # NEW: the original file, and the result of the last job.
+        # The original file, and the result of the last job.
         # The original path is used only to refuse saving over it.
         self.source_path = None
         self.result = None
@@ -837,8 +844,8 @@ class MainWindow(QWidget):
         self.left.file_removed.connect(self.on_file_removed)
         self.left.error_happened.connect(self.say)
         self.preview.new_file_requested.connect(self.on_new_file_requested)
-        self.preview.save_requested.connect(self.on_save_requested)     # NEW
-        self.chat.message_sent.connect(self.on_message_sent)            # NEW
+        self.preview.save_requested.connect(self.on_save_requested)
+        self.chat.message_sent.connect(self.on_message_sent)
 
         # The message bar: centered text with a dashed border
         status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -885,7 +892,7 @@ class MainWindow(QWidget):
     def say(self, text):
 
         if self.views.currentIndex() == 1:
-            self.chat.add_bot(text)       # CHANGED: the chat has a history now
+            self.chat.add_bot(text)
 
         else:
             self.status.setText(text)
@@ -919,7 +926,7 @@ class MainWindow(QWidget):
         if self.worker is not None:
             return
 
-        # NEW: remember which file this result belongs to
+        # Remember which file this result belongs to
         self.source_path = path
         self.result = None
 
@@ -957,7 +964,7 @@ class MainWindow(QWidget):
             self.say("The result has no pages to show.")
             return
 
-        # NEW: keep the result. Save and (in Week 6) the chat commands use it.
+        # Keep the result. Save and (in Week 6) the chat commands use it.
         self.result = result
 
         # Give ALL redacted pages to the preview
@@ -1008,7 +1015,7 @@ class MainWindow(QWidget):
         # and it sends file_removed, which shows the file page again
         self.left.clear_file()
 
-    # NEW: the user pressed "Save redacted file"
+    # The user pressed "Save redacted file"
     def on_save_requested(self):
 
         if self.result is None:
@@ -1062,7 +1069,7 @@ class MainWindow(QWidget):
 
         self.say("Saved the redacted file.")
 
-    # NEW: the user sent a chat message
+    # The user sent a chat message
     def on_message_sent(self, text):
 
         self.chat.add_user(text)
