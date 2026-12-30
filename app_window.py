@@ -1,6 +1,8 @@
-import sys   # used when starting and closing the application
-import os    # provides functions for working with file paths
-import io    # keeps the thumbnail in memory (no file is written to the disk)
+import sys     # used when starting and closing the application
+import os      # provides functions for working with file paths
+import io      # keeps the thumbnail in memory (no file is written to the disk)
+import html    # NEW: makes typed text safe to show in the chat
+import shutil  # NEW: copies the redacted file when the user saves
 
 import pymupdf
 from PIL import Image, ImageOps
@@ -18,7 +20,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QStackedLayout,  # shows ONE of several widgets at a time
     QProgressBar,    # the busy bar
-    QSizePolicy      # the preview does not scroll any more
+    QSizePolicy,     # the preview does not scroll any more
+    QTextBrowser,    # NEW: the chat history
+    QLineEdit        # NEW: the chat text box
 )
 
 from PySide6.QtGui import QPixmap, QPainter, QColor    # QPainter and QColor draw the page edge
@@ -43,6 +47,14 @@ TYPE_OPTIONS = [
 GREEN_BUTTON = (
     "QPushButton { padding: 14px 28px; font-size: 16px; font-weight: bold;"
     " background: #2e8b57; color: white; border: none; border-radius: 8px; }"
+    "QPushButton:hover { background: #3aa86b; }"
+    "QPushButton:disabled { background: #444; color: #888; }"
+)
+
+# NEW: a smaller green button (Save and Send)
+SMALL_GREEN_BUTTON = (
+    "QPushButton { padding: 8px 22px; font-size: 14px; font-weight: bold;"
+    " background: #2e8b57; color: white; border: none; border-radius: 6px; }"
     "QPushButton:hover { background: #3aa86b; }"
     "QPushButton:disabled { background: #444; color: #888; }"
 )
@@ -523,10 +535,10 @@ class PageView(QLabel):
 
 # The result area. It shows ONE page at a time, with < and > buttons.
 # It only ever receives the paths of REDACTED page pictures.
-# The Save button comes in Topic 5.
 class PreviewPanel(QFrame):
 
     new_file_requested = Signal()     # the user wants to process another file
+    save_requested = Signal()         # NEW: the user wants to save the redacted file
 
     def __init__(self):
         super().__init__()
@@ -569,6 +581,12 @@ class PreviewPanel(QFrame):
         self.nav.setLayout(nav_layout)
         self.nav.hide()
 
+        # NEW: saves a copy of the redacted file
+        self.save_button = QPushButton("Save redacted file")
+        self.save_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_button.setStyleSheet(SMALL_GREEN_BUTTON)
+        self.save_button.clicked.connect(self.request_save)
+
         # Goes back to the "select a file" step
         self.new_button = QPushButton("Process another file")
         self.new_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -578,6 +596,7 @@ class PreviewPanel(QFrame):
         layout = QVBoxLayout()
         layout.addWidget(self.view, 1)
         layout.addWidget(self.nav)
+        layout.addWidget(self.save_button, alignment=Qt.AlignmentFlag.AlignCenter)   # NEW
         layout.addWidget(self.new_button, alignment=Qt.AlignmentFlag.AlignCenter)
         self.setLayout(layout)
 
@@ -651,10 +670,23 @@ class PreviewPanel(QFrame):
 
         self.new_file_requested.emit()
 
+    # NEW
+    def request_save(self):
+
+        self.save_requested.emit()
+
 
 # NEW: the chat area. It sits next to the preview.
-# For now it only shows messages. Topic 5 adds the history, the text box, and Send.
+# For now it shows what the user types, and says clearly that no command works yet.
+# Week 6 adds the commands (hide this text, hide all emails, list, undo).
+# The messages stay in memory only. They are never written to a file or a log,
+# because the user may type a private value.
 class ChatPanel(QFrame):
+
+    message_sent = Signal(str)     # the user sent a message
+
+    USER_COLOR = "#6cb6ff"
+    BOT_COLOR = "#7ee0a1"
 
     def __init__(self):
         super().__init__()
@@ -663,23 +695,78 @@ class ChatPanel(QFrame):
         self.setObjectName("chat")
         self.setStyleSheet("QFrame#chat { border: 2px dashed gray; }")
 
-        self.message = QLabel("Chat")
-        self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.message.setWordWrap(True)
+        # The history. It is read-only, and a click on a link does nothing.
+        self.history = QTextBrowser()
+        self.history.setOpenLinks(False)
+        self.history.setOpenExternalLinks(False)
+        self.history.setPlaceholderText("The conversation will appear here.")
+        self.history.setStyleSheet("QTextBrowser { border: none; }")
+
+        # The text box. Enter sends the message.
+        self.input = QLineEdit()
+        self.input.setPlaceholderText("Type here...")
+        self.input.setMaxLength(500)
+        self.input.returnPressed.connect(self.send)
+
+        self.send_button = QPushButton("Send")
+        self.send_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.send_button.setStyleSheet(SMALL_GREEN_BUTTON)
+        self.send_button.clicked.connect(self.send)
+
+        row = QHBoxLayout()
+        row.addWidget(self.input, 1)
+        row.addWidget(self.send_button)
 
         layout = QVBoxLayout()
-        layout.addWidget(self.message)
+        layout.addWidget(self.history, 1)
+        layout.addLayout(row)
         self.setLayout(layout)
 
-    # Show a message in the chat
-    def set_message(self, text):
+    # The user pressed Enter or the Send button
+    def send(self):
 
-        self.message.setText(text)
+        text = self.input.text().strip()
 
-    # Back to the empty chat (a new file starts a new chat)
+        # An empty message is not sent
+        if not text:
+            return
+
+        self.input.clear()
+
+        self.message_sent.emit(text)
+
+    # Add one message to the history
+    def add_message(self, sender, text, color):
+
+        # The history reads HTML, so the text must be escaped: <b> must show as <b>
+        safe_text = html.escape(text).replace("\n", "<br>")
+
+        self.history.append(
+            f'<p><b style="color: {color};">{sender}:</b> {safe_text}</p>'
+        )
+
+        # Show the newest message
+        bar = self.history.verticalScrollBar()
+        bar.setValue(bar.maximum())
+
+    def add_user(self, text):
+
+        self.add_message("You", text, self.USER_COLOR)
+
+    def add_bot(self, text):
+
+        self.add_message("App", text, self.BOT_COLOR)
+
+    # Put the cursor in the text box
+    def focus_input(self):
+
+        self.input.setFocus()
+
+    # A new file starts a new chat
     def reset(self):
 
-        self.message.setText("Chat")
+        self.history.clear()
+        self.input.clear()
 
 
 # The worker. It runs the slow job in its own thread.
@@ -718,8 +805,12 @@ class MainWindow(QWidget):
         # The worker that is running now (None = nothing is running)
         self.worker = None
 
-        # CHANGED: the areas. The old "bottom" label is now a message bar (status)
-        # for the file page, and a ChatPanel for the result page.
+        # NEW: the original file, and the result of the last job.
+        # The original path is used only to refuse saving over it.
+        self.source_path = None
+        self.result = None
+
+        # The areas. "status" is the message bar of the file page.
         left = DropBox()
         preview = PreviewPanel()
         chat = ChatPanel()
@@ -744,15 +835,17 @@ class MainWindow(QWidget):
         self.left.file_chosen.connect(self.on_file_chosen)
         self.left.process_requested.connect(self.on_process_requested)
         self.left.file_removed.connect(self.on_file_removed)
-        self.left.error_happened.connect(self.say)      # CHANGED: was bottom.setText
+        self.left.error_happened.connect(self.say)
         self.preview.new_file_requested.connect(self.on_new_file_requested)
+        self.preview.save_requested.connect(self.on_save_requested)     # NEW
+        self.chat.message_sent.connect(self.on_message_sent)            # NEW
 
         # The message bar: centered text with a dashed border
         status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         status.setWordWrap(True)
         status.setStyleSheet("border: 2px dashed gray;")
 
-        # NEW: FILE PAGE = the file box, and the message bar under it
+        # FILE PAGE = the file box, and the message bar under it
         file_page_layout = QVBoxLayout()
         file_page_layout.setContentsMargins(0, 0, 0, 0)
         file_page_layout.addWidget(left, 4)
@@ -761,7 +854,7 @@ class MainWindow(QWidget):
         file_page = QWidget()
         file_page.setLayout(file_page_layout)
 
-        # NEW: RESULT PAGE = the preview (left) and the chat (right), side by side
+        # RESULT PAGE = the preview (left) and the chat (right), side by side
         result_page_layout = QHBoxLayout()
         result_page_layout.setContentsMargins(0, 0, 0, 0)
         result_page_layout.addWidget(preview, 3)
@@ -770,7 +863,7 @@ class MainWindow(QWidget):
         result_page = QWidget()
         result_page.setLayout(result_page_layout)
 
-        # NEW: show ONE page at a time
+        # Show ONE page at a time
         self.views = QStackedLayout()
         self.views.addWidget(file_page)      # index 0
         self.views.addWidget(result_page)    # index 1
@@ -783,26 +876,26 @@ class MainWindow(QWidget):
         # Apply the main layout to the window
         self.setLayout(main)
 
-        # Set the window title and size (CHANGED: a little wider)
+        # Set the window title and size
         self.setWindowTitle("Privacy Shield")
         self.resize(1000, 700)
 
-    # NEW: show a message where the user is looking now:
-    # the chat on the result page, or the message bar on the file page
+    # Show a message where the user is looking now:
+    # a message in the chat on the result page, or the message bar on the file page
     def say(self, text):
 
         if self.views.currentIndex() == 1:
-            self.chat.set_message(text)
+            self.chat.add_bot(text)       # CHANGED: the chat has a history now
 
         else:
             self.status.setText(text)
 
-    # CHANGED: show only the file page (states 1 and 2)
+    # Show only the file page (states 1 and 2)
     def show_input_view(self):
 
         self.views.setCurrentIndex(0)
 
-    # CHANGED: show only the result page: the preview and the chat.
+    # Show only the result page: the preview and the chat.
     # The caller puts the pictures in the preview first.
     def show_result_view(self):
 
@@ -810,9 +903,11 @@ class MainWindow(QWidget):
 
     def on_file_chosen(self, path):
 
-        # A new file has no result yet, so the old pictures and the old chat go
+        # A new file has no result yet, so the old pictures, the chat, and the result go
         self.preview.clear_page()
         self.chat.reset()
+        self.result = None
+        self.source_path = None
         self.show_input_view()
 
         self.say('File added. Press "Hide private data" to start.')
@@ -823,6 +918,10 @@ class MainWindow(QWidget):
         # Never start a second job while one is running
         if self.worker is not None:
             return
+
+        # NEW: remember which file this result belongs to
+        self.source_path = path
+        self.result = None
 
         # Block the file area and show the busy bar
         self.left.set_busy(True)
@@ -858,18 +957,24 @@ class MainWindow(QWidget):
             self.say("The result has no pages to show.")
             return
 
+        # NEW: keep the result. Save and (in Week 6) the chat commands use it.
+        self.result = result
+
         # Give ALL redacted pages to the preview
         self.preview.show_pages(result["pages"])
         self.show_result_view()
 
         page_count = len(result["pages"])
 
-        # CHANGED: the view is already the result page, so this message goes to the chat
+        # The view is already the result page, so this message goes to the chat
         self.say(
             f"Done! I hid {len(result['hidden'])} items on "
             f"{page_count} page{'s' if page_count != 1 else ''}. "
             "Names are not hidden yet."
         )
+
+        # Put the cursor in the chat box
+        self.chat.focus_input()
 
     # The worker sent an error. We show only the error TYPE.
     def on_failed(self, error_name):
@@ -887,9 +992,11 @@ class MainWindow(QWidget):
 
     def on_file_removed(self):
 
-        # No file means no preview and no chat
+        # No file means no preview, no chat, and no result
         self.preview.clear_page()
         self.chat.reset()
+        self.result = None
+        self.source_path = None
         self.show_input_view()
 
         self.say("Add a PDF or image to start.")
@@ -900,6 +1007,72 @@ class MainWindow(QWidget):
         # clear_file() also removes the old page picture from memory,
         # and it sends file_removed, which shows the file page again
         self.left.clear_file()
+
+    # NEW: the user pressed "Save redacted file"
+    def on_save_requested(self):
+
+        if self.result is None:
+            return
+
+        # The REDACTED file. The original is never offered for saving.
+        source = self.result["output_path"]
+
+        extension = os.path.splitext(source)[1]          # ".pdf" or ".png"
+
+        file_filter = "PDF (*.pdf)" if extension.lower() == ".pdf" else "PNG image (*.png)"
+
+        # Start in the home folder, not in the project folder (so it cannot be committed by mistake)
+        start = os.path.join(os.path.expanduser("~"), os.path.basename(source))
+
+        target, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save the redacted file",
+            start,
+            file_filter
+        )
+
+        # An empty path means the user pressed Cancel
+        if not target:
+            return
+
+        # Add the ending if the user left it out
+        if not target.lower().endswith(extension.lower()):
+            target += extension
+
+        # Never overwrite the original file
+        if self.source_path:
+
+            same_as_original = (
+                os.path.normcase(os.path.abspath(target))
+                == os.path.normcase(os.path.abspath(self.source_path))
+            )
+
+            if same_as_original:
+                self.say("I will not overwrite the original file. Please choose another name.")
+                return
+
+        try:
+            shutil.copyfile(source, target)
+
+        except OSError as error:
+            # Show only the error TYPE (for example PermissionError)
+            self.say(f"Could not save the file ({type(error).__name__}). "
+                     "Close the file if it is open, or choose another place.")
+            return
+
+        self.say("Saved the redacted file.")
+
+    # NEW: the user sent a chat message
+    def on_message_sent(self, text):
+
+        self.chat.add_user(text)
+
+        # Be honest: no command works yet, and nothing was changed.
+        # (Week 6 replaces this with the real commands.)
+        self.chat.add_bot(
+            "Chat commands are not ready yet. I did not change anything. "
+            f'You wrote: "{text}"'
+        )
 
     # If the user closes the window while we work, wait for the thread to end.
     # Closing with a running thread would crash with "Destroyed while thread is still running".
